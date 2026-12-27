@@ -90,7 +90,7 @@
 
 <div id="menu" role="dialog" aria-label="Menu">
   <div class="top">
-    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 26/12 senza bordi</span></h1>
+    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 26/12 flash pieno</span></h1>
     <button class="primary" id="back">Torna al wisp</button>
   </div>
   <div class="grid">
@@ -120,6 +120,7 @@
         <span class="label">Usa un telecomando<br><span class="hint">una tastiera Bluetooth o un telefono Android con l'app Pixie Remote (tasti da 1 a 8 già assegnati). Si collega da Impostazioni → Bluetooth</span></span>
         <label class="switch"><input type="checkbox" id="remote-on"><span></span></label>
       </div>
+      <p class="hint" id="lastkey">Ultimo tasto ricevuto: nessuno (premi un tasto del telecomando con questo menu aperto)</p>
       <div id="remote-box">
         <div id="map"></div>
         <p class="hint">Premi «Assegna tasto» e poi il tasto del telecomando che deve far partire l'azione.</p>
@@ -173,7 +174,7 @@
 
 <script src="lament.js"></script>
 <script src="voice.js?v=5"></script>
-<script src="engine.js?v=12"></script>
+<script src="engine.js?v=13"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -332,6 +333,7 @@
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
     const code = e.code || e.key;
+    $('lastkey').textContent = 'Ultimo tasto ricevuto: ' + keyName(e) + ' (' + code + ') alle ' + new Date().toLocaleTimeString('it-IT');
     if (learning) {
       e.preventDefault();
       cfg.keys[code] = { action: learning, name: keyName(e) };

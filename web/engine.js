@@ -1313,7 +1313,7 @@ class Component extends DCLogic {
     };
 
     // ---- COLPO DI MAGIA: flash bianco + scintille sempre diverse
-    let mfl = 0, msp = [], mq = [], mlast = 0;
+    let mfl = 0, msp = [], mq = [], mlast = 0, flashImg = null;
     const MR = (a, b) => a + Math.random() * (b - a);
     const spr = ['255,255,255', '255,226,150', '150,235,255', '215,180,255'].map((rgb) => {
       const c = document.createElement('canvas'); c.width = c.height = 96; const g = c.getContext('2d');
@@ -1464,13 +1464,6 @@ class Component extends DCLogic {
       }
       const W = cv.width, H = cv.height;
       ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-      if (mfl > 0.01) {
-        // lampo ovale: pieno al centro, si spegne nel nero prima dei bordi (nessun angolo visibile)
-        ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(W / 2, H / 2);
-        const q = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-        [[0, 1], [0.3, 0.92], [0.5, 0.65], [0.7, 0.3], [0.85, 0.08], [1, 0]].forEach((k) => q.addColorStop(k[0], 'rgba(255,255,255,' + k[1] * mfl + ')'));
-        ctx.fillStyle = q; ctx.fillRect(-1, -1, 2, 2); ctx.restore();
-      }
       // scintille, luci e terreno che arrivano al margine sfumano nel nero
       const m = Math.round(Math.min(W, H) * 0.14);
       [[0, 0, 0, m, 0, 0, W, m], [0, H, 0, H - m, 0, H - m, W, m], [0, 0, m, 0, 0, 0, m, H], [W, 0, W - m, 0, W - m, 0, m, H]].forEach((e) => {
@@ -1478,6 +1471,24 @@ class Component extends DCLogic {
         g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.35, 'rgba(0,0,0,0.7)'); g.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = g; ctx.fillRect(e[4], e[5], e[6], e[7]);
       });
+      // FLASH: riempie tutto lo schermo, sfumato solo sui lati e negli angoli (disegnato dopo la sfumatura dei bordi)
+      if (mfl > 0.01) {
+        const fw = 160, fh = Math.max(16, Math.round(160 * H / W));
+        if (!flashImg || flashImg.height !== fh) {
+          flashImg = document.createElement('canvas'); flashImg.width = fw; flashImg.height = fh;
+          const g = flashImg.getContext('2d'), im = g.createImageData(fw, fh), d = im.data;
+          const soft = fh * 0.13, rad = fh * 0.28;
+          for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) {
+            // distanza verso l'interno da un rettangolo con angoli molto arrotondati
+            const qx = Math.abs(x + 0.5 - fw / 2) - (fw / 2 - rad), qy = Math.abs(y + 0.5 - fh / 2) - (fh / 2 - rad);
+            const out = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rad;
+            const v = Math.max(0, Math.min(1, -out / soft)), k = (y * fw + x) * 4;
+            d[k] = d[k + 1] = d[k + 2] = 255; d[k + 3] = Math.round(255 * v * v * (3 - 2 * v));
+          }
+          g.putImageData(im, 0, 0);
+        }
+        ctx.globalAlpha = Math.min(1, mfl); ctx.drawImage(flashImg, 0, 0, W, H); ctx.globalAlpha = 1;
+      }
       ctx.restore();
       mfl *= Math.pow(0.86, f);
     };

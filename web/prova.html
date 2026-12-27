@@ -104,7 +104,7 @@
 
 <div id="menu" role="dialog" aria-label="Menu">
   <div class="top">
-    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 occhi 3 · PROVA</span></h1>
+    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 occhi 4 · PROVA</span></h1>
     <button class="primary" id="back">Torna al wisp</button>
   </div>
   <div class="grid">
@@ -118,7 +118,7 @@
         <label class="switch"><input type="checkbox" id="hide-on"><span></span></label>
       </div>
       <div class="row"><span class="label">Occhi</span>
-        <div class="seg" id="eyes"><button data-v="0">A</button><button data-v="1">B</button><button data-v="2">C</button><button data-v="3">D</button></div>
+        <div class="seg" id="eyes"><button data-v="4">Originali</button><button data-v="0">A</button><button data-v="1">B</button><button data-v="2">C</button><button data-v="3">D</button></div>
       </div>
       <div class="row">
         <span class="label">Si addormenta dopo<br><span class="hint">minuti senza comandi né voci. Lo svegliano «Piwo», «Ciao», le voci o un battimani; un incantesimo parte subito</span></span>
@@ -864,7 +864,7 @@ class Component extends DCLogic {
     // margine: la parte visibile del bagliore resta dentro; le code piu' tenui sfumano sul bordo
     const M = 0.62 * 1.9 * R * BODY * 1.06 + 4;
     // disegni degli occhi: distanza, grandezza, altezza sul muso, quanto sono allungati
-    const EYES = [{ sep: 0.68, size: 0.78, up: -0.18, tall: 1 }, { sep: 0.76, size: 0.66, up: -0.25, tall: 1 }, { sep: 0.85, size: 0.56, up: -0.29, tall: 1 }, { sep: 0.72, size: 0.62, up: -0.38, tall: 1 }];
+    const EYES = [{ sep: 0.68, size: 0.78, up: -0.18, tall: 1 }, { sep: 0.76, size: 0.66, up: -0.25, tall: 1 }, { sep: 0.85, size: 0.56, up: -0.29, tall: 1 }, { sep: 0.72, size: 0.62, up: -0.38, tall: 1 }, { sep: 0.46, size: 1, up: 0, tall: 1 }];   // l'ultimo: occhi originali
     self._pickEyes = (n) => { self._eyes = EYES[n] || EYES[1]; }; self._pickEyes(self._eyesN == null ? 1 : self._eyesN);
     // tiene il centro dentro la scatola e rimbalza sui bordi
     // zona in cui puo' stare il centro alla profondita' z (piu' lontano = piu' piccolo = piu' spazio)
@@ -2695,7 +2695,7 @@ class Component extends DCLogic {
         for (const e of eyes) {
           if (e.z <= 0.02) continue;
           e.vis = Math.min(1, (e.z - 0.02) / 0.25);
-          e.rw = Math.max(0.3, er * Math.min(1.1, Math.cos(e.L) / Math.cos(self._eyes.sep)));   // di fronte tondi; girandosi si stringono (tridimensionalita')
+          e.rw = Math.max(0.3, er * Math.min(1.12, Math.cos(e.L) / Math.cos(self._eyes.sep)));   // di fronte tondi; girandosi si stringono (tridimensionalita')
           // chiusi non spariscono: restano una linea spessa
           const rawH = Math.cos(e.B) / Math.cos(0.06) * ap * (1 - S.squint);
           e.rh = Math.max(er * 0.2, er * rawH * EY.tall);

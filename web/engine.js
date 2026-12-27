@@ -205,7 +205,7 @@ class Component extends DCLogic {
       Object.assign({}, D0, { n: 1.25, r: 0.85, life: 1.05, up: 1.1, conv: 1.5, tb: 1.2, al: 0.8, la: [1.2, 0.5, 0.3], wi: 0.7, deep: 1, heart: 1 }),   // 3 cuore di luce
       Object.assign({}, D0, { n: 1.1, r: 0.9, life: 1.05, conv: 1.2, al: 0.75, la: [1, 0.75, 0.5], wi: 0.8, deep: 0.7, st: 1 }),                     // 4 polvere di stelle
       Object.assign({}, D0, { n: 1.5, r: 0.72, life: 2.1, up: 0.8, conv: 2.6, tb: 1.7, w: 0.85, al: 0.85, la: [0.9, 0.9, 0.9], wi: 2.6, deep: 0.5 })];  // 5 cometa
-    for (let m = 1; m <= 6; m++) BODIES[m] = Object.assign({}, D0, { mat: m, la: [0.2, 0, 0], wi: 0 });
+    for (let m = 1; m <= 6; m++) BODIES[m] = Object.assign({}, D0, { mat: m, n: 0.7, al: m === 2 || m === 6 ? 0.34 : 0.42, la: [0.7, 0.3, 0.3], wi: 1.2 });
     self._pickBody = (n) => { self._bd = BODIES[n] || D0; }; self._pickBody(self._bodyN || 0);
     // tiene il centro dentro la scatola e rimbalza sui bordi
     // zona in cui puo' stare il centro alla profondita' z (piu' lontano = piu' piccolo = piu' spazio)
@@ -1357,6 +1357,7 @@ class Component extends DCLogic {
 
     // ---- corpi alternativi: fiamme di luce piu' realistiche
     let fire = [], fireAcc = 0, plasmaBuf = null, plasmaImg = null;
+    let shade = [], shadeAcc = 0;                  // nuvolette piu' scure dentro la nebbia
     let nearK = 1, wisps = [], smokeAcc = 0;   // fumo di luce
     const PW = 84, PH = 136;
     const hsh = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -1372,68 +1373,131 @@ class Component extends DCLogic {
     // ---- MATERIA: il corpo come energia vera (fiamma, fumo, plasma, aurora, gas, inchiostro), calcolata punto per punto
     // dalla scheda grafica. Prende i colori dell'incantesimo in corso e del cursore del colore.
     let GL = null, mlx = null, mly = 0;
-    const FRAG = `precision highp float; varying vec2 v; uniform float t, m, e; uniform vec2 lag; uniform vec3 cO, cM, cC, cB;
-    float h(vec2 p){ p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
-    float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*f*(f*(f*6.-15.)+10.); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
+    const NOISE = `precision highp float; varying vec2 v;
+    float pm(float x){ return mod((x*34. + 1.)*x, 289.); }
+    vec2 gd(vec2 i){ float a = pm(pm(mod(i.x, 289.)) + mod(i.y, 289.)) * .0217412; return vec2(cos(a), sin(a)); }
+    float n(vec2 p){ vec2 i = floor(p), f = p - i, w = f*f*f*(f*(f*6.-15.)+10.);
+      return .5 + .82*mix(mix(dot(gd(i), f), dot(gd(i+vec2(1,0)), f-vec2(1,0)), w.x), mix(dot(gd(i+vec2(0,1)), f-vec2(0,1)), dot(gd(i+vec2(1,1)), f-vec2(1,1)), w.x), w.y); }
     const mat2 R = mat2(.8, .6, -.6, .8);
-    float fb(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5; i++){ s += a * n(p); p = R * p * 2.03 + 7.1; a *= .5; } return s; }
+    float fb(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 4; i++){ s += a * n(p); p = R * p * 2.03 + 7.1; a *= .47; } return clamp(.5 + (s*1.09 - .5)*1.45, 0., 1.); }
+`;
+    const FRAG = NOISE + `uniform float t, m, e; uniform vec2 lag; uniform vec3 cO, cM, cC, cB;
     float wd(float y, float H){ return y < 0. ? sqrt(max(0., 1. - y*y/.92)) : pow(max(0., 1. - y/H), .82) * (1. + .1*sin(3.14*clamp(y/1.1, 0., 1.))); }
-    float fld(vec2 p, float H){ return wd(p.y, H) - abs(p.x) - (p.y < -.95 ? (-.95 - p.y)*2. : 0.) - (p.y > H ? (p.y - H) : 0.); }
+    float fld(vec2 p, float H){ return wd(p.y, H) - (sqrt(p.x*p.x + .09) - .1) - (p.y < -.95 ? (-.95 - p.y)*2. : 0.) - (p.y > H ? (p.y - H) : 0.); }
     void main(){
       vec2 p = v * vec2(4.2, 5.) - vec2(2.1, 1.6); float g = clamp((p.y + .5)/2.8, 0., 1.);
       p.x -= lag.x * pow(g, 1.4); p.y *= 1. + clamp(lag.y, -.4, .4) * .35 * g; float r = length(p); vec3 c = vec3(0.); float a = 0.;
       if (m < 1.5) {                                             // FIAMMA: lingue che salgono e si staccano
         float u = t * (1.7 + e), n1 = fb(vec2(p.x*1.25, p.y*.85 - u)), n2 = fb(vec2(p.x*2.6 + 5., p.y*1.35 - u*1.55));
         vec2 q = p; q.x += (n1 - .5) * 1.5 * g; float f = fld(q, 2.3) - (n2 - .22) * 1.4 * smoothstep(-.25, 1.3, p.y);
-        float i = smoothstep(-.02, .85, f); a = smoothstep(-.04, .2, f); float k = i * (.42 + .85 * n2) + .1 * exp(-3.*dot(p*vec2(1., .8), p));
-        c = mix(cO * .75, cM, smoothstep(.05, .42, k)); c = mix(c, cC, smoothstep(.42, .85, k)); c += cO * .35 * exp(-pow((f - .06)/.1, 2.)); c *= mix(.72 + .5 * smoothstep(.35, .7, n2), 1., smoothstep(.35, .7, k)); c = mix(c, cM, .35 * smoothstep(.62, .3, n2) * smoothstep(.5, .9, k));
+        float i = smoothstep(-.12, 1.05, f); a = smoothstep(-.2, .8, f) * (.5 + .6*n2); float k = i * (.42 + .85 * n2) + .1 * exp(-3.*dot(p*vec2(1., .8), p));
+        c = mix(cO * .75, cM, smoothstep(.05, .42, k)); c = mix(c, cC, smoothstep(.42, .85, k)); c *= mix(.72 + .5 * smoothstep(.35, .7, n2), 1., smoothstep(.35, .7, k)); c = mix(c, cM, .35 * smoothstep(.62, .3, n2) * smoothstep(.5, .9, k)); a = clamp(a + .55*smoothstep(.4, .9, k), 0., 1.);
       } else if (m < 2.5) {                                      // FUMO: volute dense, illuminate da dentro
         vec2 w = vec2(fb(p*.95 + vec2(0., -t*.42)), fb(p*.95 + vec2(5.2, 1.3 - t*.36))), w2 = vec2(fb(p*1.1 + 2.1*w + vec2(1.7, 9.2 - t*.2)), fb(p*1.1 + 2.1*w + vec2(8.3, 2.8)));
         float d = fb(p*1.25 + 2.6*w2 - vec2(0., t*.3)), dl = fb(p*1.25 + 2.6*w2 - vec2(0., t*.3) + p*.16); vec2 q = p + (w - .5) * 1.3 * (.3 + g);
-        float W = p.y < 0. ? wd(q.y, 3.) : (1. + .16*q.y) * smoothstep(2.7, .6, q.y); float f = W - abs(q.x) - (q.y < -.95 ? (-.95 - q.y)*2. : 0.);
-        a = smoothstep(-.12, .6, f) * smoothstep(.12, .5, d); float sh = clamp(.5 + (d - dl) * 5.5, 0., 1.), li = exp(-1.15*dot(p, p)*.8);
-        c = mix(cO*.7, cM, sh*.75 + .25*d) * (.6 + 1.1*li + .55*sh); c = mix(c, cC, li * smoothstep(.35, .75, d) * .85); a = clamp(a * (.68 + .45*sh + li*.6), 0., 1.);
+        float W = p.y < 0. ? wd(q.y, 3.) : (1. + .16*q.y) * smoothstep(2.7, .6, q.y); float f = W - (sqrt(q.x*q.x + .09) - .1) - (q.y < -.95 ? (-.95 - q.y)*2. : 0.);
+        a = smoothstep(-.35, .95, f) * smoothstep(.18, .78, d); float sh = clamp(.5 + (d - dl) * 5.5, 0., 1.), li = exp(-1.15*dot(p, p)*.8);
+        c = mix(cO*.7, cM, sh*.75 + .25*d) * (.6 + 1.1*li + .55*sh); c = mix(c, cC, li * smoothstep(.35, .75, d) * .85); a = clamp(a * (.62 + .4*sh + li*.7), 0., 1.);
       } else if (m < 3.5) {                                      // PLASMA: filamenti elettrici attorno a un nucleo
         vec2 q = p * vec2(1., .95); vec2 w = vec2(fb(q*1.3 + t*.35), fb(q*1.3 + vec2(4., -t*.4))) - .5; float R0 = length(q), an = atan(q.x, q.y);
         float f1 = 1. - abs(2.*fb(q*1.15 + w*2.4 + vec2(0., -t*.5)) - 1.), f2 = 1. - abs(2.*fb(q*2.1 - w*2.8 + vec2(3., -t*.8)) - 1.);
-        float ed = 1.12 + .16*(fb(vec2(an*1.6, t*.8)) - .5) + .5*smoothstep(.75, 1., cos(an))*(fb(vec2(q.x*3., q.y*1.2 - t*2.)) - .1), ins = smoothstep(ed, ed*.72, R0);
-        float ar = pow(f1, 15.)*1.5 + pow(f2, 13.)*.8, co = exp(-R0*R0*5.), rim = exp(-pow((R0 - ed*.88)/.1, 2.));
-        c = cO*ins*.5 + mix(cM, cB, .5 + .5*sin(an*2. + t))*ar*ins*1.25 + vec3(1.)*pow(f1, 40.)*ins + cC*co*1.1 + mix(cM, cB, .35)*rim*(.35 + .7*f2); a = clamp(ins*.45 + ar*ins + co + rim*.75, 0., 1.);
+        float ed = 1.12 + .16*(fb(vec2(cos(an), sin(an))*1.5 + vec2(t*.7, 0.)) - .5) + .5*smoothstep(.75, 1., cos(an))*(fb(vec2(q.x*3., q.y*1.2 - t*2.)) - .1), ins = smoothstep(ed*1.12, ed*.35, R0);
+        float ar = pow(f1, 15.)*1.5 + pow(f2, 13.)*.8, co = exp(-R0*R0*5.), rim = .4*exp(-pow((R0 - ed*.8)/.24, 2.));
+        c = cO*ins*.5 + mix(cM, cB, clamp(.5 + .7*sin(q.x*1.6 + q.y*1.3 + t), 0., 1.))*ar*ins*1.25 + vec3(.7)*pow(f1, 40.)*ins + cC*co*1.1 + mix(cM, cB, .35)*rim*(.35 + .7*f2); a = clamp(ins*.32 + ar*ins*.9 + co + rim*.6, 0., 1.);
       } else if (m < 4.5) {                                      // AURORA: veli verticali che si piegano, il colore cambia salendo
-        float hh = clamp((p.y + 1.)/3.2, 0., 1.); vec3 up = mix(mix(cC, cM, smoothstep(0., .22, hh)), cB, smoothstep(.25, .8, hh));
+        float hh = clamp((p.y + 1.)/3.2, 0., 1.); vec3 up = mix(mix(mix(cM, cC, .35), cM, smoothstep(0., .3, hh)), cB, smoothstep(.25, .8, hh));
         for (int i = 0; i < 6; i++) { float k = float(i), s = k*2.13; float x0 = (k - 2.5)*.3*(1. - .35*g) + .32*sin(p.y*1.15 - t*.75 + s) + .8*(n(vec2(p.y*.8 - t*.45, s)) - .5);
           float d = p.x - x0, st = .35 + .9*n(vec2((p.x + .2*sin(p.y*2. + s))*7. + s*3., p.y*.35 - t*.6)); float lo = -1.02 + .42*pow(abs(p.x), 1.6) + .07*sin(p.x*3. + s + t);
-          float b = exp(-pow(abs(d)/(.23 + .1*g), 1.5)) * smoothstep(lo - .1, lo + .45, p.y) * pow(clamp(1. - (p.y + .9)/(2.6 + .5*sin(s)), 0., 1.), .8) * st; c += up*b*.8; c += cC*b*exp(-pow((p.y - lo - .35)/.3, 2.))*.22; a += b; }
-        float gl = exp(-r*r*1.3); c += mix(cM, cC, .35)*gl*.75; a = clamp(a*.95 + gl*.7, 0., 1.);
+          float b = exp(-pow(abs(d)/(.23 + .1*g), 1.5)) * smoothstep(lo - .1, lo + .45, p.y) * pow(clamp(1. - (p.y + .9)/(2.6 + .5*sin(s)), 0., 1.), .8) * st; c += up*b*.8;  a += b; }
+        float gl = exp(-r*r*1.3); c += mix(cM, cC, .35)*gl*.75; a = clamp(a*.72 + gl*.55, 0., 1.);
       } else if (m < 5.5) {                                      // GAS: la fiammella delle paludi, quasi trasparente, con il bordo acceso
         vec2 q = p; q.x += (.34*sin(p.y*1.5 - t*1.9) + 1.1*(fb(vec2(p.x*.7, p.y*.9 - t*1.1)) - .5))*g*1.5; float wb = (fb(vec2(p.x*2.2, p.y*1.6 - t*1.4)) - .5)*.34, f = fld(q, 1.85 + .2*sin(t*1.3)) + wb, f3 = fld(q*vec2(1.55, 1.4) - vec2(0., -.12), 1.8) + wb*1.3;
-        float rim = .75*exp(-pow((f - .12)/.13, 2.)) + .55*exp(-pow((f - .24)/.3, 2.)), ins = smoothstep(0., .3, f), v1 = fb(vec2(q.x*2.4, q.y*1.1 - t*1.2)), tip = smoothstep(.9, 2.3, p.y);
-        c = mix(cO, cM, .55)*ins*(.34 + .4*v1) + mix(cM, cC, .45)*rim*(.85 + .5*smoothstep(.3, -.9, p.y)) + mix(cM, cC, .6)*(exp(-pow((f3 - .12)/.2, 2.))*.4 + smoothstep(0., .8, f3)*.6); c = mix(c, c*vec3(1.1) + cB*rim*.8, tip); a = clamp(ins*.5 + rim, 0., 1.);
+        float rim = .45*exp(-pow((f - .16)/.2, 2.)) + .5*exp(-pow((f - .3)/.42, 2.)), ins = smoothstep(-.2, .7, f), v1 = fb(vec2(q.x*2.4, q.y*1.1 - t*1.2)), tip = smoothstep(.9, 2.3, p.y);
+        c = mix(cO, cM, .55)*ins*(.34 + .4*v1) + mix(cM, cC, .12)*rim*(.85 + .5*smoothstep(.3, -.9, p.y)) + mix(cM, cC, .4)*(smoothstep(-.7, 1., fld(q*vec2(1.3, 1.2) - vec2(0., .1), 1.8) + wb)*.62); c = mix(c, c*vec3(1.1) + cB*rim*.8, tip); a = clamp(ins*.4 + rim*.85*(.6 + .7*v1), 0., 1.);
       } else {                                                   // INCHIOSTRO: due colori che si sciolgono l'uno nell'altro
         vec2 q = p*1.0 + vec2(0., -t*.22) + .9*(vec2(fb(p*.9 + t*.15), fb(p*.9 + vec2(3., -t*.18))) - .5); for (int i = 1; i < 6; i++){ float k = float(i); q += vec2(.62/k*sin(k*1.55*q.y + t*.55 + .3*k), .5/k*cos(k*1.7*q.x + t*.4 + 1.7*k)); }
-        float s = .5 + .5*sin(q.x*2.6 + q.y*1.5), li = pow(1. - abs(sin(q.x*3.1 - q.y*2.2)), 5.); vec2 z = p + .22*vec2(sin(q.y*2.), cos(q.x*2.)) * (.5 + g); float f = fld(z, 2.2) - .75*g*fb(p*2. - vec2(0., t));
-        a = smoothstep(-.03, .42, f); c = mix(cB, cM, smoothstep(.2, .8, s)); c = mix(c, cO*.6, .55*smoothstep(.55, .0, abs(s - .5)*2.)*.7); c += cC*li*.75; c = mix(c, cC, .7*exp(-r*r*2.2)); c *= .7 + .5*smoothstep(0., .6, f);
+        float s = .5 + .5*sin(q.x*2.6 + q.y*1.5), li = pow(.5 + .5*sin(q.x*3.1 - q.y*2.2), 4.); vec2 z = p + .22*vec2(sin(q.y*2.), cos(q.x*2.)) * (.5 + g); float f = fld(z, 2.2) - .75*g*fb(p*2. - vec2(0., t));
+        a = smoothstep(-.25, .85, f) * (.62 + .5*fb(q*1.3)); c = mix(cB, cM, smoothstep(.2, .8, s)); c = mix(c, cO*.6, .55*smoothstep(.55, .0, abs(s - .5)*2.)*.7); c += cC*li*.22; c = mix(c, cC, .7*exp(-r*r*2.2)); c *= .7 + .5*smoothstep(0., .6, f);
       }
+      // la cima non e' mai un blocco: si sfilaccia e lascia il posto alla scia vera
+      a *= 1. - .9*smoothstep(.15, 1.75, p.y + (n(p*1.7 - vec2(0., t*1.5)) - .5)*1.5 + length(lag)*.9);
       vec2 b = smoothstep(vec2(0.), vec2(.09), v) * smoothstep(vec2(0.), vec2(.09), 1. - v); a *= b.x*b.y; c = clamp(c, 0., 1.35); gl_FragColor = vec4(min(c, 1.)*a, a);
     }`;
+    // ---- SCIA DELLA MATERIA: quello che il corpo lascia dove passa. Resta nell'aria, sale, si torce e svanisce,
+    // sempre fatta della sua stessa materia (come le fiammelle della versione di sempre)
+    const WHERE = `uniform sampler2D P, B; uniform vec2 o, ex, ey, o0, ex0, ey0; uniform float t, m, dt, gap, asp, qh, al; uniform vec4 K; uniform vec3 cO, cM, cC, cB;
+    vec4 bod(vec2 s, float k){ vec2 b = mix(o0, o, k) + mix(ex0, ex, k)*s.x + mix(ey0, ey, k)*s.y; return (b.x < 0. || b.y < 0. || b.x > 1. || b.y > 1.) ? vec4(0.) : texture2D(B, b)*al; }`;
+    const SIM = NOISE + WHERE + `
+    float ps(vec2 q){ return n(q - vec2(0., t*.9)) + .5*n(q*2.2 + vec2(4.7, -t*1.7)); }
+    void main(){ vec2 q = vec2(v.x*asp, v.y)*K.z; float h = .12, p0 = ps(q); vec2 w = vec2(ps(q + vec2(0., h)) - p0, p0 - ps(q + vec2(h, 0.)))/h;
+      vec2 vel = vec2(0., K.x*(.65 + .7*p0/1.5)) + K.y*w; vec2 u = v - vel*qh*dt/vec2(asp, 1.), r = vec2(.05*qh/asp, .05*qh); vec4 c = texture2D(P, u);
+      c = mix(c, .25*(texture2D(P, u + r) + texture2D(P, u - r) + texture2D(P, u + vec2(r.x, -r.y)) + texture2D(P, u + vec2(-r.x, r.y))), min(.5, dt*9.));   // si allarga e si ammorbidisce come vapore
+      c *= exp(-gap*K.w*(.45 + 1.1*n(q*1.3 + vec2(9., -t)))); c = max(c - .0022, 0.);
+      gl_FragColor = max(c, max(bod(v, .34), max(bod(v, .67), bod(v, 1.)))*.8); }`;
+    const SHOW = NOISE + WHERE + `
+    void main(){ vec4 c = texture2D(P, v); float ba = bod(v, 1.).a; vec2 q = vec2(v.x*asp, v.y)*9.; float k = 1.;
+      if (c.a > .004) { // raffreddandosi prende il colore profondo del corpo, mai il grigio
+        float lu = max(c.r, max(c.g, c.b)); vec3 tn = mix(cO, cM, smoothstep(.08, .6, c.a)); c.rgb = mix(tn/max(.01, max(tn.r, max(tn.g, tn.b)))*lu, c.rgb, .7*smoothstep(.55, .95, min(c.a, lu)));
+        if (m < 1.5) { float a = fb(vec2(q.x*1.5, q.y*.7 - t*2.1)); k = .3 + 1.35*smoothstep(.25, .8, a); }
+        else if (m < 2.5) { vec2 w = vec2(fb(q*.8 - vec2(0., t*.4)), fb(q*.8 + vec2(5., -t*.35))); float d = fb(q*.9 + 2.6*w - vec2(0., t*.4)); k = .25 + 1.5*pow(1. - abs(2.*d - 1.), 3.) + .5*d; }
+        else if (m < 3.5) { vec2 w = vec2(fb(q*.9 + t*.4), fb(q*.9 + vec2(4., -t*.5))) - .5; float f = pow(1. - abs(2.*fb(q*.9 + w*2.6 - vec2(0., t*.8)) - 1.), 14.); k = 1.05 + .5*w.x; c.rgb += mix(cM, cC, .5)*f*1.1*smoothstep(.02, .4, c.a)*c.a*2.2; }
+        else if (m < 4.5) { float a = n(vec2(q.x*1.5 + 1.6*n(vec2(q.y*.5 - t*.6, q.x*.4)) + .5*sin(q.y*.7 + t), q.y*.3 - t*.5)); k = .5 + .85*a; c.rgb = mix(c.rgb, cB*c.a, .55*smoothstep(.6, .1, c.a)); }
+        else if (m < 5.5) { k = .55 + .7*fb(q*.8 - vec2(0., t*1.1)); }
+        else { vec2 w = vec2(fb(q*.6 + t*.15), fb(q*.6 + vec2(3., -t*.2))); float a = smoothstep(.35, .65, fb(q*.6 + 2.2*w)); c.rgb = mix(c.rgb, mix(cB, cM, a)*c.a, .6); k = .7 + .8*w.y; }
+        k *= smoothstep(0., .5, c.a + (k - .75)*.35);
+      }
+      c *= k; c = min(c, 1.); c.a = max(c.a, max(c.r, max(c.g, c.b))); gl_FragColor = c*(1. - .8*ba); }`;
+    // per ogni materia: quanto sale, quanto si torce, quanto sono fitti i riccioli, quanto in fretta svanisce
+    const SC = [null, [2.3, 0.75, 7, 1.35], [1.15, 1.15, 6, 0.95], [1.0, 1.1, 7, 0.95], [1.4, 0.5, 5, 1.05], [1.6, 0.8, 5.5, 1.2], [0.9, 1.3, 5, 1.05]];
     const glStart = () => {
       const cn = document.createElement('canvas'); cn.width = 336; cn.height = 400; const g = cn.getContext('webgl', { premultipliedAlpha: true, alpha: true, preserveDrawingBuffer: true }); if (!g) return { bad: 1 }; let bad = 0;
       const sh = (ty, src) => { const s = g.createShader(ty); g.shaderSource(s, src); g.compileShader(s); if (!g.getShaderParameter(s, g.COMPILE_STATUS)) { console.error(g.getShaderInfoLog(s)); bad = 1; } return s; };
       cn.addEventListener('webglcontextlost', (e) => { e.preventDefault(); GL = null; });
-      const pr = g.createProgram(); g.attachShader(pr, sh(g.VERTEX_SHADER, 'attribute vec2 a; varying vec2 v; void main(){ v = a*.5 + .5; gl_Position = vec4(a, 0., 1.); }')); g.attachShader(pr, sh(g.FRAGMENT_SHADER, FRAG)); g.linkProgram(pr); g.useProgram(pr);
-      g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.bindAttribLocation(pr, 0, 'a'); g.vertexAttribPointer(g.getAttribLocation(pr, 'a'), 2, g.FLOAT, false, 0, 0); g.enableVertexAttribArray(g.getAttribLocation(pr, 'a'));
-      const U = {}; for (const k of ['t', 'm', 'e', 'lag', 'cO', 'cM', 'cC', 'cB']) U[k] = g.getUniformLocation(pr, k); return { cn, g, U, bad };
+      const prog = (src, names) => {
+        const pr = g.createProgram(); g.attachShader(pr, sh(g.VERTEX_SHADER, 'attribute vec2 a; varying vec2 v; void main(){ v = a*.5 + .5; gl_Position = vec4(a, 0., 1.); }')); g.attachShader(pr, sh(g.FRAGMENT_SHADER, src));
+        g.bindAttribLocation(pr, 0, 'a'); g.linkProgram(pr); const U = {}; for (const k of names) U[k] = g.getUniformLocation(pr, k); return { pr, U };
+      };
+      const N2 = ['P', 'B', 'o', 'ex', 'ey', 'o0', 'ex0', 'ey0', 't', 'm', 'dt', 'gap', 'asp', 'qh', 'al', 'K', 'cO', 'cM', 'cC', 'cB'];
+      const body = prog(FRAG, ['t', 'm', 'e', 'lag', 'cO', 'cM', 'cC', 'cB']), sim = prog(SIM, N2), show = prog(SHOW, N2);
+      g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
+      const tex = () => { const x = g.createTexture(); g.bindTexture(g.TEXTURE_2D, x); for (const [a, b] of [[g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE], [g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR]]) g.texParameteri(g.TEXTURE_2D, a, b); return x; };
+      return { cn, g, body, sim, show, bad, B: tex(), T: [tex(), tex()], F: [g.createFramebuffer(), g.createFramebuffer()], cur: 0, key: '', last: -9 };
     };
     const matBody = (m, Q, A, cO, cM, cC) => {
       if (!GL) GL = glStart(); if (GL.bad) { self._bd = D0; return; }
-      const gw = ql >= 2 ? 252 : 336; if (GL.cn.width !== gw) { GL.cn.width = gw; GL.cn.height = Math.round(gw / 0.84); GL.g.viewport(0, 0, GL.cn.width, GL.cn.height); }
-      const X = C.x, Y = C.y, dt = S.dt || 0.016; if (mlx == null || Math.hypot(mlx - X, mly - Y) > Q * 6) { mlx = X; mly = Y; }
+      const { g, cn } = GL, W = ctx.canvas.width, H = ctx.canvas.height, gw = ql >= 2 ? 252 : 336, gh = Math.round(gw / 0.84), tw = ql >= 2 ? 320 : 440, th = Math.max(8, Math.round(tw * H / W)), key = gw + ' ' + tw + ' ' + th;
+      if (GL.key !== key) {
+        GL.key = key; cn.width = gw + 4 + tw; cn.height = Math.max(gh, th); GL.last = -9;
+        const size = (x, w, h) => { g.bindTexture(g.TEXTURE_2D, x); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, w, h, 0, g.RGBA, g.UNSIGNED_BYTE, null); }; size(GL.B, gw, gh);
+        for (let i = 0; i < 2; i++) { size(GL.T[i], tw, th); g.bindFramebuffer(g.FRAMEBUFFER, GL.F[i]); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, GL.T[i], 0); }
+        g.bindFramebuffer(g.FRAMEBUFFER, null);
+      }
+      const CH = cn.height, X = C.x, Y = C.y, dt = S.dt || 0.016; if (mlx == null || Math.hypot(mlx - X, mly - Y) > Q * 6) { mlx = X; mly = Y; }
       mlx += (X - mlx) * Math.min(1, dt * 3.4); mly += (Y - mly) * Math.min(1, dt * 3.4);
-      const { g, U, cn } = GL, f3 = (l, c, k) => g.uniform3f(l, c[0] / 255 * k, c[1] / 255 * k, c[2] / 255 * k), cold = (1 - S.tint) * (1 - (S.purp || 0));
-      g.uniform1f(U.t, time + 20); g.uniform1f(U.m, m); g.uniform1f(U.e, S.tint); g.uniform2f(U.lag, clamp((mlx - X) / Q, -1.6, 1.6), clamp((Y - mly) / Q, -1, 1));
-      f3(U.cO, vivid(cO, 1.3), 1); f3(U.cM, vivid(cM, 1.3), 1); f3(U.cC, cC, 1); f3(U.cB, mix3(cM, self._hue2 || [140, 90, 255], cold), 1); g.drawArrays(g.TRIANGLES, 0, 3);
-      ctx.globalCompositeOperation = 'screen'; blob(cO, X, Y - Q * 0.1, Q * 2.1, 0.32 * A);
-      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = A; const s = scaleAt(C.z) / curDS; ctx.drawImage(cn, X - 2.1 * Q * s, Y - 3.4 * Q * s, 4.2 * Q * s, 5 * Q * s); ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = 1;
+      const f3 = (l, c, k) => g.uniform3f(l, c[0] / 255 * k, c[1] / 255 * k, c[2] / 255 * k), cold = (1 - S.tint) * (1 - (S.purp || 0)), kB = mix3(cM, self._hue2 || [140, 90, 255], cold);
+      const s = scaleAt(C.z) / curDS, bx = X - 2.1 * Q * s, by = Y - 3.4 * Q * s, M = ctx.getTransform(), det = M.a * M.d - M.b * M.c;
+      if (GL.last !== time && Math.abs(det) > 1e-9) {
+        const gap = GL.last < 0 ? 9 : Math.abs(time - GL.last), step = Math.min(0.05, gap); GL.last = time;
+        let U = GL.body.U; g.useProgram(GL.body.pr); g.viewport(0, CH - gh, gw, gh);
+        g.uniform1f(U.t, time + 20); g.uniform1f(U.m, m); g.uniform1f(U.e, S.tint); g.uniform2f(U.lag, clamp((mlx - X) / Q * 0.4, -0.6, 0.6), clamp((Y - mly) / Q * 0.5, -0.5, 0.5));
+        f3(U.cO, vivid(cO, 1.3), 1); f3(U.cM, vivid(cM, 1.3), 1); f3(U.cC, cC, 1); f3(U.cB, kB, 1); g.drawArrays(g.TRIANGLES, 0, 3);
+        g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_2D, GL.B); g.copyTexSubImage2D(g.TEXTURE_2D, 0, 0, 0, 0, CH - gh, gw, gh); g.activeTexture(g.TEXTURE0);
+        // dove si trova il corpo sullo schermo (con tutte le rotazioni e gli schiacciamenti degli incantesimi)
+        const at = (u, v) => { const px = u * W - M.e, py = (1 - v) * H - M.f, wx = (M.d * px - M.c * py) / det, wy = (M.a * py - M.b * px) / det; return [(wx - bx) / (4.2 * Q * s), 1 - (wy - by) / (5 * Q * s)]; };
+        const o = at(0, 0), e1 = at(1, 0), e2 = at(0, 1), now = [o, [e1[0] - o[0], e1[1] - o[1]], [e2[0] - o[0], e2[1] - o[1]]], old = gap > 0.3 || !GL.old ? now : GL.old; GL.old = now;
+        const k = SC[m], set = (P, x) => { const U = P.U; g.useProgram(P.pr); g.bindTexture(g.TEXTURE_2D, x); g.uniform1i(U.P, 0); g.uniform1i(U.B, 1); ['o', 'ex', 'ey'].forEach((q, i) => { g.uniform2f(U[q], now[i][0], now[i][1]); g.uniform2f(U[q + '0'], old[i][0], old[i][1]); });
+          g.uniform1f(U.t, time + 20); g.uniform1f(U.m, m); g.uniform1f(U.dt, step); g.uniform1f(U.gap, gap); g.uniform1f(U.asp, W / H); g.uniform1f(U.qh, Q * s * Math.sqrt(Math.abs(det)) / H); g.uniform1f(U.al, clamp(A, 0, 1));
+          g.uniform4f(U.K, k[0] * (1 - 0.6 * (S.nap || 0)) * (1 + 0.4 * S.tint), k[1], k[2], k[3] / TR[self._trail || 1][2]); f3(U.cO, vivid(cO, 1.3), 1); f3(U.cM, vivid(cM, 1.3), 1); f3(U.cC, cC, 1); f3(U.cB, kB, 1); };
+        const nx = 1 - GL.cur; set(GL.sim, GL.T[GL.cur]); g.bindFramebuffer(g.FRAMEBUFFER, GL.F[nx]); g.viewport(0, 0, tw, th); g.drawArrays(g.TRIANGLES, 0, 3); GL.cur = nx;
+        g.bindFramebuffer(g.FRAMEBUFFER, null); set(GL.show, GL.T[nx]); g.viewport(gw + 4, CH - th, tw, th); g.drawArrays(g.TRIANGLES, 0, 3);
+      }
+      ctx.globalCompositeOperation = 'screen'; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.85; ctx.drawImage(cn, gw + 4, 0, tw, th, 0, 0, W, H); ctx.restore();
+      blob(cO, X, Y - Q * 0.1, Q * 2.1, 0.32 * A);
+      const put = (im, sw, sh, k, al) => { ctx.globalAlpha = al * A; ctx.drawImage(im, 0, 0, sw, sh, X - 2.1 * Q * s * k, Y - (0.9 + 2.5 * k) * Q * s, 4.2 * Q * s * k, 5 * Q * s * k); };
+      if (!GL.sm) { GL.sm = document.createElement('canvas'); GL.sm.width = 34; GL.sm.height = 40; GL.sg = GL.sm.getContext('2d'); }
+      GL.sg.clearRect(0, 0, 34, 40); GL.sg.imageSmoothingQuality = 'high'; GL.sg.drawImage(cn, 0, 0, gw, gh, 0, 0, 34, 40);
+      put(GL.sm, 34, 40, 1.14, 0.6); put(cn, gw, gh, 1, 0.82); ctx.globalAlpha = 1;
     };
     const drawAltBody = (kind, Reff, A, cO, cM, cC) => {
       const RB = Reff * BODY, dts = S.dt || 0.016;
@@ -1506,7 +1570,7 @@ class Component extends DCLogic {
         ctx.filter = 'none';
       } else if (kind === 'scintille') {
         // fiamma "viva": centinaia di piccole fiammelle che nascono dal corpo, salgono, si torcono e svaniscono
-        if (self._bd.mat) { matBody(self._bd.mat, Reff * BODY * 0.82, A, cO, cM, cC); return; }
+        const mt = self._bd.mat;
         ctx.globalCompositeOperation = 'screen';
         if (S.alpha > 0.05) {
           fireAcc += dts * 460 * self._bd.n * QL[ql][2] * (1 - 0.3 * (S.nap || 0)) * (1 + S.tint) * (1 - 0.75 * clamp(S.melt || 0, 0, 1)); // piu' fiammelle, in proporzione alla creatura ingrandita
@@ -1574,6 +1638,7 @@ class Component extends DCLogic {
           }
           wisps.length = w;
         }
+        if (mt) matBody(mt, Reff * BODY * 0.82, A, cO, cM, cC);
         // velo sottile che segue la forma (niente cerchi)
         const m = spine.length;
         for (let i = 0; i < m; i++) {
@@ -1597,6 +1662,28 @@ class Component extends DCLogic {
           if (S.lobes && S.mode === 'vieni') { const L = S.lobes[S.mst === 'mercurio' && p.ly != null ? p.ly : Math.floor(p.seed) % 3]; blob(vivid(c, 1.55), p.x + L[0], p.y + L[1], r * 0.9, a * 1.15, p.z); }
           else blob(vivid(c, 1.55), p.x, p.y, r, a, p.z);
         }
+        const shK = self._shade == null ? 1 : self._shade;
+        if (!mt && shK > 0) {
+          // sfumature scure: stesso colore del corpo ma piu' profondo. Nascono a gruppi, in punti e momenti a caso,
+          // salgono e si torcono con la nebbia, si allungano e svaniscono
+          if (S.alpha > 0.05) {
+            shadeAcc += dts * 74 * (0.35 + 1.3 * n1(time * 0.8 + 40));
+            while (shadeAcc >= 1) {
+              shadeAcc -= 1; const gr = Math.floor(time * 2.3) * 7.3 + Math.floor(Math.random() * 6) * 31.7, a = h(gr) * 6.283 + rnd(-0.4, 0.4), q = (0.2 + 0.8 * Math.sqrt(h(gr + 5))) * rnd(0.85, 1.15);
+              shade.push({ x: C.x + Math.cos(a) * q * RB * 0.8, y: C.y + Math.sin(a) * q * RB * 0.62, z: C.z, vx: rnd(-8, 8), vy: -rnd(18, 55), age: 0, life: rnd(0.9, 1.9) * TR[self._trail || 1][2] * 0.8, r: RB * rnd(0.09, 0.2), seed: Math.random() * 100 });
+            }
+          }
+          let w = 0; const cd = mix3(vivid(mix3(cO, cM, 0.18), 1.3), [0, 0, 0], 0.3);
+          ctx.globalCompositeOperation = 'source-over';
+          for (const p of shade) {
+            p.age += dts; if (p.age >= p.life) continue;
+            p.vy -= 105 * dts * (1 - 0.72 * (S.nap || 0)); p.vx += (n1(p.seed * 0.15 + time * 1.7 + p.y * 0.012) - 0.5) * 210 * dts; p.vx *= Math.pow(0.35, dts); p.x += (p.vx + C.vx * 0.8) * dts; p.y += (p.vy + C.vy * 0.8) * dts;
+            const u = p.age / p.life, ins = 1 - smoothst(0.75, 1.15, Math.hypot((p.x - C.x) / (RB * 0.95), (p.y - C.y + RB * 0.35) / (RB * 1.35))), al = Math.sin(Math.PI * Math.pow(u, 0.75)) * (0.27 + 0.2 * (shK - 1)) * ins * A, l = Math.hypot(p.vx, p.vy) || 1, ux = p.vx / l, uy = p.vy / l, r = p.r * (0.75 + 0.55 * u);
+            for (let k = -2; k <= 2; k++) blob(cd, p.x + ux * r * 0.55 * k + uy * Math.sin(p.seed + u * 5 + k) * r * 0.22, p.y + uy * r * 0.55 * k - ux * Math.sin(p.seed + u * 5 + k) * r * 0.22, r * (1.05 - 0.2 * Math.abs(k)), al * (1 - 0.22 * Math.abs(k)), p.z);
+            shade[w++] = p;
+          }
+          shade.length = w; ctx.globalCompositeOperation = 'screen';
+        } else shade.length = 0;
         if (self._bd.heart) {   // cuore di luce che batte
           const bt = 1 + 0.1 * Math.pow(Math.max(0, Math.sin(time * 5.2)), 6) + 0.07 * Math.pow(Math.max(0, Math.sin(time * 5.2 - 0.9)), 6), hy = C.y - RB * 0.3;
           blob([90, 225, 255], C.x, hy, RB * 0.78 * bt, 0.55 * A); blob([200, 250, 255], C.x, hy, RB * 0.46 * bt, 0.75 * A); blob([255, 255, 255], C.x, hy, RB * 0.24 * bt, 0.95 * A);
@@ -1864,7 +1951,7 @@ class Component extends DCLogic {
         const sh = (nLW - LW) / 2;
         LW = nLW; VX = LW / 2;
         C.x += sh; C.tx += sh;
-        for (const arr of [trail, wisps, fire, tongues, flame, drips, exp, sparks]) for (const p of arr) if (p && p.x != null) p.x += sh;
+        for (const arr of [trail, shade, wisps, fire, tongues, flame, drips, exp, sparks]) for (const p of arr) if (p && p.x != null) p.x += sh;
         for (const tr of eyeTrail) for (const p of tr) p.x += sh;
         for (const tr of eyeTongues) for (const p of tr) p.x += sh;
         if (S.bx != null) S.bx += sh;
@@ -2538,6 +2625,7 @@ class Component extends DCLogic {
     quality() { return wisp._q ? wisp._q() : null; },
     // angolo coperto: { on, corner: 'tr'|'tl'|'br'|'bl', w, h (dp), show }
     setZone(z) { wisp._zone = z; },
+    setShade(k) { wisp._shade = k; },
     setHue(h) { wisp._hue = h; if (wisp._pickHue) wisp._pickHue(h); },
     setBody(n) { wisp._bodyN = n; if (wisp._pickBody) wisp._pickBody(n); },
     setEyes(n) { wisp._eyesN = n; if (wisp._pickEyes) wisp._pickEyes(n); },

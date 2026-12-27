@@ -108,7 +108,7 @@
 
 <div id="menu" role="dialog" aria-label="Menu">
   <div class="top">
-    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 materia</span></h1>
+    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 scia</span></h1>
     <button class="primary" id="back">Torna al wisp</button>
   </div>
   <div class="grid">
@@ -123,6 +123,8 @@
       </div>
       <div class="row"><span class="label">Materia<br><span class="hint">di cosa è fatta la sua energia</span></span></div>
       <div class="row"><div class="seg" id="body" style="flex-wrap:wrap"><button data-v="0">Di sempre</button><button data-v="1">Fiamma</button><button data-v="2">Fumo</button><button data-v="3">Plasma</button><button data-v="4">Aurora</button><button data-v="5">Gas</button><button data-v="6">Inchiostro</button></div></div>
+      <div class="row"><span class="label">Sfumature scure<br><span class="hint">solo nella materia «Di sempre»</span></span>
+        <div class="seg" id="shade"><button data-v="0">No</button><button data-v="1">Leggere</button><button data-v="2">Forti</button></div></div>
       <div class="row"><span class="label">Colore</span><button class="small" id="hue-off">Azzurro di sempre</button></div>
       <div class="row"><input type="range" id="hue" min="0" max="359" step="1" aria-label="Colore di Piwo"></div>
       <div class="row"><span class="label">Occhi</span>
@@ -235,7 +237,7 @@
 <script src="lament.js"></script>
 <script src="voice.js?v=17"></script>
 <script src="orecchio.js?v=4"></script>
-<script src="engine.js?v=27"></script>
+<script src="engine.js?v=30"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -259,7 +261,7 @@
     trail: load('trail', 2),
     sleep: load('sleep', 60),
     eyes: load('occhi', 1),
-    body: load('materia', 0), hue: load('tinta', null),
+    body: load('materia', 0), hue: load('tinta', null), shade: load('sfuma', 1),
     clap: load('clap', true),
     full: load('full', true),          // schermo intero da solo, al primo tocco
     mrg: load('mrg', 2)
@@ -309,6 +311,9 @@
   $('hue').oninput = (e) => { cfg.hue = +e.target.value; save('tinta', cfg.hue); applyBody(); };
   $('hue-off').onclick = () => { cfg.hue = null; save('tinta', null); applyBody(); };
   applyBody();
+  const applyShade = () => { Wisp.setShade(cfg.shade); document.querySelectorAll('#shade button').forEach((b) => b.classList.toggle('on', +b.dataset.v === cfg.shade)); };
+  document.querySelectorAll('#shade button').forEach((b) => { b.onclick = () => { cfg.shade = +b.dataset.v; save('sfuma', cfg.shade); applyShade(); }; });
+  applyShade();
   $('hide-on').checked = !!cfg.hide;
   $('hide-on').onchange = (e) => { cfg.hide = e.target.checked; save('hide', cfg.hide); Wisp.setHidden(cfg.hide); };
   let lastCmd = '', lastAt = 0, finiteAt = 0, pend = null;

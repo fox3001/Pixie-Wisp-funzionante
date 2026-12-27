@@ -48,7 +48,7 @@ import java.util.concurrent.Executor;
 public class RemoteActivity extends Activity {
 
     // tasti HID (tabella "Keyboard/Keypad"): 1 ... 7
-    private static final byte KEY_1 = 0x1E, KEY_2 = 0x1F, KEY_3 = 0x20, KEY_4 = 0x21, KEY_5 = 0x22, KEY_6 = 0x23, KEY_7 = 0x24, KEY_8 = 0x25;
+    private static final byte KEY_1 = 0x1E, KEY_2 = 0x1F, KEY_3 = 0x20, KEY_4 = 0x21, KEY_5 = 0x22, KEY_6 = 0x23, KEY_7 = 0x24, KEY_8 = 0x25, KEY_9 = 0x26;
     private static final int REQ_PERMS = 1, REQ_ENABLE = 2;
 
     // tastiera standard con Report ID 1: [modificatori, riservato, 6 tasti]
@@ -359,9 +359,19 @@ public class RemoteActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
         lp.setMargins(dp(5), dp(5), dp(5), dp(5));
         b.setLayoutParams(lp);
+        final String pref = "off" + key;
+        b.setText(prefs.getBoolean(pref, false) ? text + " (off)" : text);
         b.setOnClickListener(v -> {
+            if (prefs.getBoolean(pref, false)) return;   // disattivato
             v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             press(key);
+        });
+        b.setOnLongClickListener(v -> {
+            boolean off = !prefs.getBoolean(pref, false);
+            prefs.edit().putBoolean(pref, off).apply();
+            b.setText(off ? text + " (off)" : text);
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            return true;
         });
         actionButtons.add(b);
         return b;
@@ -420,7 +430,9 @@ public class RemoteActivity extends Activity {
         pad.addView(row(bigButton("Accio", Color.parseColor("#FFD36B"), KEY_6), bigButton("Vieni qui", Color.parseColor("#6FE3D2"), KEY_7)));
         pad.addView(row(bigButton("Crucio", Color.parseColor("#FF7A5C"), KEY_1), bigButton("Ciao", Color.parseColor("#7EE2A8"), KEY_3)));
         pad.addView(row(bigButton("Finite", Color.parseColor("#5FD0FF"), KEY_2), bigButton("Expecto Fatuus", Color.parseColor("#E8F6FF"), KEY_8)));
+        pad.addView(row(bigButton("Depulso / Stupeficium", Color.parseColor("#BED7FF"), KEY_9)));
         root.addView(pad);
+        root.addView(text("Tieni premuto un pulsante per disattivarlo o riattivarlo.", 13, "#8FB3C9"));
 
         ScrollView sv = new ScrollView(this);
         sv.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(280)));
@@ -431,7 +443,7 @@ public class RemoteActivity extends Activity {
         setup.addView(text("1. Sull'iPad apri Impostazioni → Bluetooth e lascia la pagina aperta.\n"
                 + "2. Qui tocca «Cerca l'iPad», poi toccalo nella lista e conferma il codice su tutti e due.\n"
                 + "3. Nella pagina di Pixie Wisp (doppio tap → menu) attiva «Usa un telecomando»: "
-                + "tutti i pulsanti sono già assegnati (tasti da 1 a 8).", 14, "#8FB3C9"));
+                + "tutti i pulsanti sono già assegnati (tasti da 1 a 9).", 14, "#8FB3C9"));
         scanBtn = smallButton("Cerca l'iPad");
         scanBtn.setOnClickListener(v -> toggleScan());
         setup.addView(scanBtn);

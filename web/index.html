@@ -105,7 +105,7 @@
 
 <div id="menu" role="dialog" aria-label="Menu">
   <div class="top">
-    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 topolino</span></h1>
+    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 scena</span></h1>
     <button class="primary" id="back">Torna al wisp</button>
   </div>
   <div class="grid">
@@ -119,13 +119,21 @@
         <label class="switch"><input type="checkbox" id="hide-on"><span></span></label>
       </div>
       <div class="row">
-        <span class="label">Si addormenta dopo<br><span class="hint">minuti senza comandi, voci o rumori. Lo svegliano «Piwo», «Ciao» o un rumore; un incantesimo parte subito</span></span>
+        <span class="label">Si addormenta dopo<br><span class="hint">minuti senza comandi né voci. Lo svegliano «Piwo», «Ciao», le voci o un battimani; un incantesimo parte subito</span></span>
         <div class="seg" id="sleep"><button data-v="0">Mai</button><button data-v="60">1</button><button data-v="120">2</button><button data-v="240">4</button></div>
       </div>
-      <div class="row"><button id="sleep-now">Fallo dormire adesso</button></div>
+      <div class="row"><button id="sleep-now">Fallo dormire adesso</button><button id="hide-now">Nascondi adesso</button></div>
+      <div class="row">
+        <span class="label">Si spaventa se batti le mani<br><span class="hint">spegnilo se con la tua musica si spaventa da solo</span></span>
+        <label class="switch"><input type="checkbox" id="clap-on"><span></span></label>
+      </div>
       <div class="row"><span class="label">Schermo sempre acceso</span><span class="status" id="st-wake">…</span></div>
       <div class="row"><span class="label">Fluidità</span><span class="status" id="st-fps">…</span></div>
       <div class="row"><span class="label">Schermo intero<br><span class="hint" id="fs-why"></span></span><span class="status" id="st-full">…</span></div>
+      <div class="row">
+        <span class="label">Schermo intero da solo<br><span class="hint">al primo tocco. Dopo qualche secondo senza toccare lo schermo spariscono X, orologio, batteria e barretta</span></span>
+        <label class="switch"><input type="checkbox" id="full-on"><span></span></label>
+      </div>
       <div class="row"><button id="full-btn">Vai a schermo intero</button></div>
       <div class="row"><button id="film-btn">Modalità film</button></div>
       <p class="hint">Modalità film: Piwo occupa tutta la pagina, senza lo schermo intero dell'iPad e senza la X. Rende al massimo se apri Piwo dall'icona sulla Home.</p>
@@ -140,7 +148,7 @@
     <div class="card">
       <h2>Telecomando Bluetooth</h2>
       <div class="row">
-        <span class="label">Usa un telecomando<br><span class="hint">una tastiera Bluetooth o un telefono Android con l'app Pixie Remote (tasti da 1 a 9 già assegnati). Si collega da Impostazioni → Bluetooth</span></span>
+        <span class="label">Usa un telecomando<br><span class="hint">una tastiera Bluetooth o un telefono Android con l'app Pixie Remote (tasti già assegnati). Si collega da Impostazioni → Bluetooth</span></span>
         <label class="switch"><input type="checkbox" id="remote-on"><span></span></label>
       </div>
       <p class="hint" id="lastkey">Ultimo tasto ricevuto: nessuno (premi un tasto del telecomando con questo menu aperto)</p>
@@ -168,6 +176,10 @@
       <div class="row">
         <span class="label">Modo di ascolto<br><span class="hint">«Orecchio di Piwo» non scade mai e non usa Internet: è quello giusto per lo spettacolo</span></span>
         <div class="seg" id="vmode"><button data-v="p">Orecchio di Piwo</button><button data-v="c">iPad</button><button data-v="f">iPad a frasi</button></div>
+      </div>
+      <div class="row">
+        <span class="label">Reazione agli incantesimi<br><span class="hint">se qualcuno parte per sbaglio mentre parli, scegli «Veloce» o «Prudente»</span></span>
+        <div class="seg" id="react"><button data-v="1">Immediata</button><button data-v="3">Veloce</button><button data-v="5">Prudente</button></div>
       </div>
       <div class="row"><button id="mic-restart">Riavvia il microfono</button></div>
       <div class="row"><span class="label">Suoni</span><span class="status" id="st-audio">…</span><button class="small" id="snd-test">Prova suono</button></div>
@@ -212,19 +224,21 @@
 
 <script src="lament.js"></script>
 <script src="voice.js?v=17"></script>
-<script src="orecchio.js?v=2"></script>
-<script src="engine.js?v=19"></script>
+<script src="orecchio.js?v=4"></script>
+<script src="engine.js?v=21"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
   // comandi: [azione, nome]; tasti che manda l'app Pixie Remote
   const ACTIONS = VoiceMatch.LIST.map((c) => [c[0], c[1]]);
+  const EXTRA = [['sonno', 'Fallo dormire'], ['nascondi', 'Nascondi (poi Expecto Fatuus)']];   // solo telecomando e menu
   const KEYNUM = { crucio: '1', finite: '2', ciao: '3', incendio: '4', gelatina: '5', piwo: '6', vieni: '7', expecto: '8', depulso: '9' };
   const load = (k, d) => { try { const v = localStorage.getItem('pw-' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
   const save = (k, v) => { try { localStorage.setItem('pw-' + k, JSON.stringify(v)); } catch (e) {} };
   const cfg = {
     remote: load('remote', true),      // telecomando: acceso (dall'icona sulla Home le impostazioni ripartono da zero)
     keybox: load('keybox', true),      // casella di testo invisibile per ricevere i tasti
+    react: load('react', 1),           // reazione: 1 immediata, 3 veloce, 5 prudente
     vmode: load('ascolto', 'p'),       // 'p' orecchio di Piwo (sempre attivo), 'c' / 'f' ascolto dell'iPad
     // tasto -> { action, name }. 1, 2, 3 gia' assegnati: sono i tasti che manda l'app Pixie Remote
     keys: load('keys', {}),
@@ -234,6 +248,8 @@
     off: load('off', {}),
     trail: load('trail', 2),
     sleep: load('sleep', 60),
+    clap: load('clap', true),
+    full: load('full', true),          // schermo intero da solo, al primo tocco
     mrg: load('mrg', 2)
   };
 
@@ -242,6 +258,12 @@
   if (load('keysV', 0) < 4) {
     for (const a in KEYNUM) { const code = 'Digit' + KEYNUM[a]; if (!cfg.keys[code]) cfg.keys[code] = { action: a, name: KEYNUM[a] }; }
     save('keys', cfg.keys); save('keysV', 4);
+  }
+
+  if (load('keysV', 0) < 5) {
+    if (!cfg.keys.Digit0) cfg.keys.Digit0 = { action: 'sonno', name: '0' };
+    if (!cfg.keys.KeyH) cfg.keys.KeyH = { action: 'nascondi', name: 'H' };
+    save('keys', cfg.keys); save('keysV', 5);
   }
 
   // ---- margine dai bordi: [sopra, sotto, lati] in px
@@ -263,7 +285,9 @@
   applyTrail();
   const applySleep = () => { Wisp.setSleep(cfg.sleep); document.querySelectorAll('#sleep button').forEach((b) => b.classList.toggle('on', +b.dataset.v === cfg.sleep)); };
   document.querySelectorAll('#sleep button').forEach((b) => { b.onclick = () => { cfg.sleep = +b.dataset.v; save('sleep', cfg.sleep); applySleep(); }; });
-  $('sleep-now').onclick = () => { closeMenu(); Wisp.sleepNow(); };
+  $('sleep-now').onclick = () => { closeMenu(); run('sonno'); };
+  $('hide-now').onclick = () => { closeMenu(); run('nascondi'); };
+  $('clap-on').checked = !!cfg.clap; $('clap-on').onchange = (e) => { cfg.clap = e.target.checked; save('clap', cfg.clap); };
   applySleep();
   $('hide-on').checked = !!cfg.hide;
   $('hide-on').onchange = (e) => { cfg.hide = e.target.checked; save('hide', cfg.hide); Wisp.setHidden(cfg.hide); };
@@ -275,6 +299,9 @@
     if (cfg.off[cmd]) return;   // incantesimo disattivato dal menu
     lastCmd = cmd; lastAt = now;
     clearInterval(pend); pend = null;
+    if (cmd === 'sonno') { clearInterval(pend); Wisp.sleepNow(); return; }
+    if (cmd === 'nascondi') { clearInterval(pend); Wisp.setHidden(true); $('hide-on').checked = true; return; }   // riappare con Expecto Fatuus
+    if (cmd === 'expecto') $('hide-on').checked = !!cfg.hide;
     if (cmd === 'piwo') { lastAt = 0; Wisp.command(cmd); return; }
     if (cmd === 'finite') finiteAt = now;
     else if (now - finiteAt < 4000 && Wisp.mode() !== 'normal') {
@@ -368,6 +395,7 @@
   $('key-capture').addEventListener('blur', () => { if (document.visibilityState === 'visible') setTimeout(focusKeyCapture, 30); });
   setInterval(() => { if (started && document.visibilityState === 'visible') focusKeyCapture(); }, 1500);
   $('go').onclick = () => {
+    if (cfg.full) goFull();   // dentro il tocco: orologio, batteria, puntini e barretta spariscono dopo qualche secondo
     started = true; wasHidden = false; audioMode();
     Wisp.unlockAudio();
     $('start').remove();
@@ -382,7 +410,6 @@
   const openMenu = () => { menu.classList.add('open'); status(); renderMap(); };
   const closeMenu = () => { menu.classList.remove('open'); stopLearn(); focusKeyCapture(); };
   let tapT = 0, tapX = 0, tapY = 0;
-  // (dall'icona sulla Home lo schermo e' gia' libero: lo schermo intero dell'iPad aggiungerebbe solo la X)
   $('cv').addEventListener('click', () => { if (!isOpen()) autoFull(); refocus(); });
   $('cv').addEventListener('pointerdown', (e) => {
     focusKeyCapture();
@@ -390,7 +417,8 @@
     if (now - tapT < 350 && Math.hypot(e.clientX - tapX, e.clientY - tapY) < 60) { tapT = 0; openMenu(); return; }
     tapT = now; tapX = e.clientX; tapY = e.clientY;
   });
-  const autoFull = () => { if (!filmMode && !standalone) goFull(); };
+  const autoFull = () => { if (!filmMode && cfg.full) goFull(); };
+  $('full-on').checked = !!cfg.full; $('full-on').onchange = (e) => { cfg.full = e.target.checked; save('full', cfg.full); if (!cfg.full && isFull()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); };
   $('back').onclick = () => { closeMenu(); autoFull(); refocus(); };
   $('full-btn').onclick = () => { if (filmMode) film(); closeMenu(); goFull(); refocus();
     // se non succede nulla lo si dice, invece di lasciare tutto uguale senza spiegazioni
@@ -445,7 +473,8 @@
   $('key-capture').addEventListener('input', (e) => {
     const v = $('key-capture').value; $('key-capture').value = '';
     const m = /[0-9](?=[^0-9]*$)/.exec(v);
-    if (m) onKey({ key: m[0], code: 'Digit' + m[0], preventDefault() {} }, 'Digit' + m[0]);
+    if (/h/i.test(v)) onKey({ key: 'h', code: 'KeyH', preventDefault() {} }, 'KeyH');
+    else if (m) onKey({ key: m[0], code: 'Digit' + m[0], preventDefault() {} }, 'Digit' + m[0]);
   });
   const onKey = (e, code) => {
     $('lastkey').textContent = 'Ultimo tasto ricevuto: ' + keyName(e) + ' (' + code + ') alle ' + new Date().toLocaleTimeString('it-IT');
@@ -460,7 +489,7 @@
   };
   const renderMap = () => {
     const box = $('map'); box.innerHTML = '';
-    for (const [act, label] of ACTIONS) {
+    for (const [act, label] of ACTIONS.concat(EXTRA)) {
       const row = document.createElement('div'); row.className = 'row';
       const l = document.createElement('span'); l.className = 'label'; l.textContent = label; row.appendChild(l);
       for (const code in cfg.keys) {
@@ -493,7 +522,7 @@
   const ear = new Orecchio.Ear({
     onCommand: (c) => { heardAt = Date.now(); run(c); },
     onTalk: () => Wisp.talk(),
-    onNoise: () => Wisp.noise(),
+    onClap: () => { if (cfg.clap) Wisp.clap(); },
     onText: (t) => { $('heard').textContent = 'Ultima frase sentita: «' + t.slice(-90) + '» alle ' + new Date().toLocaleTimeString('it-IT'); },
     onState: (st, d) => {
       // avvisi sullo schermo solo all'avvio: durante la scena non deve comparire nessuna scritta
@@ -574,6 +603,9 @@
   const applyVmode = () => document.querySelectorAll('#vmode button').forEach((b) => b.classList.toggle('on', b.dataset.v === cfg.vmode));
   document.querySelectorAll('#vmode button').forEach((b) => { b.onclick = () => { if (cfg.vmode === b.dataset.v) return; cfg.vmode = b.dataset.v; save('ascolto', cfg.vmode); applyVmode(); fails = 0; renewVoice(); }; });
   applyVmode();
+  const applyReact = () => { Orecchio.Judge.need = cfg.react; document.querySelectorAll('#react button').forEach((b) => b.classList.toggle('on', +b.dataset.v === cfg.react)); };
+  document.querySelectorAll('#react button').forEach((b) => { b.onclick = () => { cfg.react = +b.dataset.v; save('react', cfg.react); applyReact(); }; });
+  applyReact();
   if (standalone && !own()) $('mic-note').style.display = '';
   $('snd-test').onclick = () => { Wisp.unlockAudio(); Wisp.testSound(); setTimeout(status, 400); };
 

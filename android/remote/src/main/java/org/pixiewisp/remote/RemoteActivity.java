@@ -42,13 +42,14 @@ import java.util.concurrent.Executor;
 /**
  * Pixie Remote: il telefono diventa una tastiera Bluetooth.
  * I pulsanti mandano i tasti da 1 a 7 all'iPad (o a un altro telefono), dove Pixie Wisp li usa come
- * 1 Crucio, 2 Finite, 3 Ciao, 4 Incendio, 5 Gelatina, 6 Accio, 7 Vieni qui.
+ * 1 Crucio, 2 Finite, 3 Ciao, 4 Incendio, 5 Gelatina, 6 chiama Piwo, 7 Vieni qui, 8 Expecto Fatuus, 9 Stupeficium,
+ * 0 fallo dormire, H nascondi.
  */
 @SuppressLint("MissingPermission")
 public class RemoteActivity extends Activity {
 
     // tasti HID (tabella "Keyboard/Keypad"): 1 ... 7
-    private static final byte KEY_1 = 0x1E, KEY_2 = 0x1F, KEY_3 = 0x20, KEY_4 = 0x21, KEY_5 = 0x22, KEY_6 = 0x23, KEY_7 = 0x24, KEY_8 = 0x25, KEY_9 = 0x26;
+    private static final byte KEY_1 = 0x1E, KEY_2 = 0x1F, KEY_3 = 0x20, KEY_4 = 0x21, KEY_5 = 0x22, KEY_6 = 0x23, KEY_7 = 0x24, KEY_8 = 0x25, KEY_9 = 0x26, KEY_0 = 0x27, KEY_H = 0x0B;
     private static final int REQ_PERMS = 1, REQ_ENABLE = 2;
 
     // tastiera standard con Report ID 1: [modificatori, riservato, 6 tasti]
@@ -427,15 +428,16 @@ public class RemoteActivity extends Activity {
         pad.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         // una riga di pulsanti per ogni coppia di incantesimi; Finite largo in fondo
         pad.addView(row(bigButton("Incendio", Color.parseColor("#FFA24A"), KEY_4), bigButton("Gelatina", Color.parseColor("#B98CFF"), KEY_5)));
-        pad.addView(row(bigButton("Accio", Color.parseColor("#FFD36B"), KEY_6), bigButton("Vieni qui", Color.parseColor("#6FE3D2"), KEY_7)));
+        pad.addView(row(bigButton("Piwo!", Color.parseColor("#FFD36B"), KEY_6), bigButton("Vieni qui", Color.parseColor("#6FE3D2"), KEY_7)));
         pad.addView(row(bigButton("Crucio", Color.parseColor("#FF7A5C"), KEY_1), bigButton("Ciao", Color.parseColor("#7EE2A8"), KEY_3)));
         pad.addView(row(bigButton("Finite", Color.parseColor("#5FD0FF"), KEY_2), bigButton("Expecto Fatuus", Color.parseColor("#E8F6FF"), KEY_8)));
-        pad.addView(row(bigButton("Depulso / Stupeficium", Color.parseColor("#BED7FF"), KEY_9)));
+        pad.addView(row(bigButton("Stupeficium", Color.parseColor("#BED7FF"), KEY_9)));
+        pad.addView(row(bigButton("Fallo dormire", Color.parseColor("#8E9BD6"), KEY_0), bigButton("Nascondi", Color.parseColor("#7C8794"), KEY_H)));
         root.addView(pad);
         root.addView(text("Tieni premuto un pulsante per disattivarlo o riattivarlo.", 13, "#8FB3C9"));
 
         ScrollView sv = new ScrollView(this);
-        sv.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(280)));
+        sv.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(220)));
         LinearLayout setup = new LinearLayout(this);
         setup.setOrientation(LinearLayout.VERTICAL);
         setup.setPadding(0, dp(10), 0, 0);
@@ -443,7 +445,7 @@ public class RemoteActivity extends Activity {
         setup.addView(text("1. Sull'iPad apri Impostazioni → Bluetooth e lascia la pagina aperta.\n"
                 + "2. Qui tocca «Cerca l'iPad», poi toccalo nella lista e conferma il codice su tutti e due.\n"
                 + "3. Nella pagina di Pixie Wisp (doppio tap → menu) attiva «Usa un telecomando»: "
-                + "tutti i pulsanti sono già assegnati (tasti da 1 a 9).", 14, "#8FB3C9"));
+                + "tutti i pulsanti sono già assegnati.", 14, "#8FB3C9"));
         scanBtn = smallButton("Cerca l'iPad");
         scanBtn.setOnClickListener(v -> toggleScan());
         setup.addView(scanBtn);

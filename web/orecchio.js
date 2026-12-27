@@ -51,14 +51,17 @@
     constructor() { this.reset(); }
     reset() { this.n = 0; this.key = ''; this.cnt = 0; this.nm = 0; this.called = false; }
     // mentre si parla (ogni decimo di secondo): risponde subito solo se finora e' stato detto il comando e basta
-    partial(text) {
+    // quiet: la voce si e' appena fermata, quindi non serve aspettare altre conferme
+    partial(text, quiet) {
       const w = text.split(' ').filter(Boolean), h = find(w), key = w.join();
       this.nm = !this.called && w.some((x) => NAME.has(x)) ? this.nm + 1 : 0;
       if (this.nm >= 4 && h.length <= this.n) { this.called = true; this.nm = 0; return ['piwo']; }
       const extra = w.filter((x, i) => !NEAR.has(x) && !h.some((q) => i >= q.a && i < q.b)).length;
       if (h.length <= this.n || extra > 0) { this.key = ''; this.cnt = 0; return []; }
       if (key === this.key) this.cnt++; else { this.key = key; this.cnt = 1; }
-      if (this.cnt < 5) return [];
+      const last = h[h.length - 1].c;
+      // quante conferme (da un decimo di secondo) servono: 1 = immediata. Crucio, che fa esplodere Piwo, ne vuole sempre 3
+      if (this.cnt < (quiet ? 1 : last === 'crucio' || last === 'ciao' ? Math.max(3, Judge.need) : Judge.need)) return [];
       const o = h.slice(this.n).map((x) => x.c); this.n = h.length; return o;
     }
     // fine della frase: qui ci sono anche i tempi e la sicurezza di ogni parola
@@ -77,6 +80,8 @@
       return out.length || done ? out : call;
     }
   }
+
+  Judge.need = 1;
 
   // ---------------------------------------------------------------- ascolto continuo + guardiano
   // cb: { onCommand(c), onText(testo), onState(stato, dettaglio) }
@@ -119,7 +124,7 @@
       const old = this.rec; if (old) { try { old.remove(); } catch (e) {} }
       const r = new this.model.KaldiRecognizer(this.rate, grammar()); r.setWords(true);
       this.rec = r; this.recAt = Date.now(); this.recRate = this.rate; this.judge.reset(); this.sent = this.got = 0; this.gotAt = Date.now(); this.quiet = 0;
-      r.on('partialresult', (m) => { if (this.rec !== r) return; this.reply(); const t = m.result.partial || ''; this.quiet = t ? 0 : this.quiet + 1; const c = this.judge.partial(t); if (t && t !== '[unk]') { if (t !== this.lastP) { this.lastP = t; this.lastPt = Date.now(); } if (!c.length && Date.now() - this.lastPt < 900) this.cb.onTalk && this.cb.onTalk(); } this.fire(c); });
+      r.on('partialresult', (m) => { if (this.rec !== r) return; this.reply(); const t = m.result.partial || '';  this.quiet = t ? 0 : this.quiet + 1; const c = this.judge.partial(t, this.low >= 2); if (/[a-zà-ù]/.test(t.replace(/\[unk\]/g, ''))) { if (t !== this.lastP) { this.lastP = t; this.lastPt = Date.now(); } if (!c.length && Date.now() - this.lastPt < 900) this.cb.onTalk && this.cb.onTalk(); } this.fire(c); });
       r.on('result', (m) => { if (this.rec !== r) return; this.reply(); const t = m.result.text || ''; const c = this.judge.final(m.result); if (t && t !== '[unk]') this.cb.onText(t); this.fire(c); });
       r.on('error', () => { this.bad = true; });
       if (this.on) this.state('ascolto');
@@ -180,10 +185,9 @@
       let pk = 0; for (let i = 0; i < b.length; i += 2) { const v = Math.abs(b[i]); if (v > pk) pk = v; }
       if (pk > 1e-7) this.soundAt = now;
       this.level = Math.max(pk, this.level * 0.8);
-      // rumore improvviso: molto piu' forte del fondo abituale della stanza (il fondo si impara da solo)
-      if (this.floor == null) this.floor = pk;
-      if (pk > 0.03 && pk > this.floor * 5 && this.cb.onNoise) this.cb.onNoise();
-      this.floor += (pk - this.floor) * (pk < this.floor ? 0.12 : 0.012);
+      this.claps(b, now);
+      // la voce e' appena caduta? (2 decimi di quiete): allora il comando sentito fin qui e' completo e parte subito
+      this.top = Math.max(pk, (this.top || 0) * 0.93); this.low = pk < this.top * 0.13 ? (this.low || 0) + 1 : 0;
       // volume automatico: la voce arriva piano, attraverso il box. Scende subito, risale lentamente
       const want = Math.min(20, 0.5 / Math.max(pk, 0.004));
       this.gain = want < this.gain ? want : this.gain + (want - this.gain) * 0.02;
@@ -191,6 +195,26 @@
       if (this.sent - this.got > 25) return;     // il riconoscitore e' indietro: si salta un pezzetto invece di accumulare ritardo
       const g = this.gain, d = new Float32Array(b.length); for (let i = 0; i < b.length; i++) d[i] = Math.max(-1, Math.min(1, b[i] * g));
       this.sent++; this.rec.acceptWaveformFloat(d, this.rate);
+    }
+    // ---- battimani: uno schiocco secco, che parte dal nulla e muore subito. La musica (note, archi, piano) dura di piu',
+    // e se gli schiocchi si ripetono di continuo (percussioni, applausi) vengono ignorati
+    claps(b, now) {
+      const n = Math.round(this.rate * 0.005), H = this.H || (this.H = []); let p = this.cp || 0;
+      for (let i = 0; i + n <= b.length; i += n) {
+        let e = 0, z = 0; for (let k = 0; k < n; k++) { const v = b[i + k], d = v - p; e += v * v; z += d * d; p = v; }
+        H.push([Math.sqrt(e / n), Math.sqrt(z / n)]); if (H.length > 90) H.shift();
+        if (H.length < 90) continue;
+        const c = H[50], j = 50;                                          // si decide con 200 ms di ritardo: cosi' si vede anche la coda
+        if (c[0] < 0.018 || H[j - 1][0] > c[0] || H[j + 1][0] > c[0]) continue;
+        const avg = (a, q) => { let t = 0; for (let k = a; k < q; k++) t += H[k][0]; return t / (q - a); };
+        const before = avg(j - 45, j - 4), t60 = avg(j + 10, j + 16), t130 = avg(j + 22, j + 38), rise = H[j - 3][0];
+        const bright = c[1] / c[0] * this.rate / 48000;                   // quanto e' "secco" (acuti) lo schiocco
+        if (c[0] > before * 7 && rise < c[0] * 0.35 && t60 < c[0] * 0.3 && t130 < c[0] * 0.13 && bright > 0.1) {
+          const q = (this.hits || []).filter((t) => now - t < 6000); this.hits = q.concat(now);
+          if (q.length < 3 && this.cb.onClap) this.cb.onClap();
+        }
+      }
+      this.cp = p;
     }
     // ---- guardiano: ogni secondo controlla che tutto sia vivo e, se serve, ripara da solo
     watch() {

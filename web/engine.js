@@ -1350,12 +1350,12 @@ class Component extends DCLogic {
       const waves = Math.floor(MR(1, 4));
       for (let w = 0; w < waves; w++) {
         const type = Math.floor(MR(0, 5)), dir = MR(0, 7), wide = Math.random() < 0.5 ? MR(0.5, 1.8) : 6.28;
-        const n = Math.floor(MR(6, 22)), spd = MR(0.4, 5), tw = MR(-0.09, 0.09);
+        const n = Math.floor(MR(16, 30)), spd = MR(0.4, 5), tw = MR(-0.09, 0.09);
         const hue = [50, 190, 45, 280, 0][Math.floor(MR(0, 5))], sat = Math.random() < 0.4 ? 0 : 100;
-        mq.push({ wait: w * MR(0.09, 0.32), go() {
-          for (let i = 0; i < n; i++) msp.push({ type: type, a: dir + MR(-wide / 2, wide / 2), r: MR(0.5, type === 3 ? 2.6 : 1.5),
+        mq.push({ wait: 0.18 + w * MR(0.15, 0.4), go() {
+          for (let i = 0; i < n; i++) msp.push({ type: type, a: dir + MR(-wide / 2, wide / 2), r: MR(1.0, type === 3 ? 2.8 : 2.0),
             v: type === 3 ? MR(0, 0.006) : spd * MR(0.006, 0.028), tw: type === 2 ? tw * MR(0.5, 1.5) : 0,
-            s: MR(0.06, type === 1 ? 0.5 : 0.24), l: 1, dec: MR(0.012, 0.045), wait: type === 3 ? MR(0, 0.5) : 0,
+            s: MR(0.12, type === 1 ? 0.5 : 0.32), l: 1, dec: MR(0.009, 0.022), wait: type === 3 ? MR(0, 0.5) : 0,
             c: 'hsla(' + (hue + MR(-15, 15)) + ',' + sat + '%,' + MR(68, 92) + '%,' });
         } });
       }

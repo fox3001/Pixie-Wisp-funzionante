@@ -255,7 +255,7 @@ class Component extends DCLogic {
     // colore piu' vivo: allontana dal grigio
     const vivid = (c, k) => { const m = c[0] * 0.3 + c[1] * 0.5 + c[2] * 0.2; return [clamp(m + (c[0] - m) * k, 0, 255), clamp(m + (c[1] - m) * k, 0, 255), clamp(m + (c[2] - m) * k, 0, 255)]; };
     // cursore del colore: tinta 0-360 (null = azzurro di sempre). Cambia anche il secondo colore delle sfumature
-    const hsl = (H, s, l) => { const f = (n) => { const k = (n + H / 30) % 12; return 255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))); }; return [f(0), f(8), f(4)]; };
+    const hsl = (H0, s, l) => { const H = ((H0 % 360) + 360) % 360, f = (n) => { const k = (n + H / 30) % 12; return 255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))); }; return [f(0), f(8), f(4)]; };
     const BASE0 = { outer: PAL.outer[0], mid: PAL.mid[0], core: PAL.core[0], eye: PAL.eye[0], dark: PAL.dark[0] };
     self._pickHue = (H) => {
       const o = H == null; PAL.outer[0] = o ? BASE0.outer : hsl(H + 14, 0.95, 0.47); PAL.mid[0] = o ? BASE0.mid : hsl(H, 0.88, 0.6); PAL.core[0] = o ? BASE0.core : hsl(H - 8, 1, 0.92);
@@ -1417,14 +1417,16 @@ class Component extends DCLogic {
       vec2 b = smoothstep(vec2(0.), vec2(.09), v) * smoothstep(vec2(0.), vec2(.09), 1. - v); a *= b.x*b.y; c = clamp(c, 0., 1.35); gl_FragColor = vec4(min(c, 1.)*a, a);
     }`;
     const glStart = () => {
-      const cn = document.createElement('canvas'); cn.width = 336; cn.height = 400; const g = cn.getContext('webgl', { premultipliedAlpha: true, alpha: true, preserveDrawingBuffer: true }); if (!g) return { bad: 1 };
-      const sh = (ty, src) => { const s = g.createShader(ty); g.shaderSource(s, src); g.compileShader(s); if (!g.getShaderParameter(s, g.COMPILE_STATUS)) console.error(g.getShaderInfoLog(s)); return s; };
+      const cn = document.createElement('canvas'); cn.width = 336; cn.height = 400; const g = cn.getContext('webgl', { premultipliedAlpha: true, alpha: true, preserveDrawingBuffer: true }); if (!g) return { bad: 1 }; let bad = 0;
+      const sh = (ty, src) => { const s = g.createShader(ty); g.shaderSource(s, src); g.compileShader(s); if (!g.getShaderParameter(s, g.COMPILE_STATUS)) { console.error(g.getShaderInfoLog(s)); bad = 1; } return s; };
+      cn.addEventListener('webglcontextlost', (e) => { e.preventDefault(); GL = null; });
       const pr = g.createProgram(); g.attachShader(pr, sh(g.VERTEX_SHADER, 'attribute vec2 a; varying vec2 v; void main(){ v = a*.5 + .5; gl_Position = vec4(a, 0., 1.); }')); g.attachShader(pr, sh(g.FRAGMENT_SHADER, FRAG)); g.linkProgram(pr); g.useProgram(pr);
       g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.bindAttribLocation(pr, 0, 'a'); g.vertexAttribPointer(g.getAttribLocation(pr, 'a'), 2, g.FLOAT, false, 0, 0); g.enableVertexAttribArray(g.getAttribLocation(pr, 'a'));
-      const U = {}; for (const k of ['t', 'm', 'e', 'lag', 'cO', 'cM', 'cC', 'cB']) U[k] = g.getUniformLocation(pr, k); return { cn, g, U };
+      const U = {}; for (const k of ['t', 'm', 'e', 'lag', 'cO', 'cM', 'cC', 'cB']) U[k] = g.getUniformLocation(pr, k); return { cn, g, U, bad };
     };
     const matBody = (m, Q, A, cO, cM, cC) => {
-      if (!GL) GL = glStart(); if (GL.bad) return;
+      if (!GL) GL = glStart(); if (GL.bad) { self._bd = D0; return; }
+      const gw = ql >= 2 ? 252 : 336; if (GL.cn.width !== gw) { GL.cn.width = gw; GL.cn.height = Math.round(gw / 0.84); GL.g.viewport(0, 0, GL.cn.width, GL.cn.height); }
       const X = C.x, Y = C.y, dt = S.dt || 0.016; if (mlx == null || Math.hypot(mlx - X, mly - Y) > Q * 6) { mlx = X; mly = Y; }
       mlx += (X - mlx) * Math.min(1, dt * 3.4); mly += (Y - mly) * Math.min(1, dt * 3.4);
       const { g, U, cn } = GL, f3 = (l, c, k) => g.uniform3f(l, c[0] / 255 * k, c[1] / 255 * k, c[2] / 255 * k), cold = (1 - S.tint) * (1 - (S.purp || 0));
@@ -1587,9 +1589,9 @@ class Component extends DCLogic {
             : s < 0.55 ? mix3(cM, cAz, smoothst(0.2, 0.55, s))
             : mix3(cAz, cO, smoothst(0.55, 1, s));
           const a = smoothst(0, 0.3, s) * Math.pow(1 - s, 1.1) * 0.33 / Math.sqrt(QL[ql][2]) * self._bd.al * A; // nascono tenui: niente accumulo bianco al centro
-          const aqk = (0.35 + 0.65 * (p.aq || 0)) * 0.95 * Math.max(0, 1 - 2.2 * S.tint) * (1 - (S.purp || 0));
+          const aqk = (0.35 + 0.65 * (p.aq || 0)) * 0.95 * (self._hueOn ? 0 : 1) * Math.max(0, 1 - 2.2 * S.tint) * (1 - (S.purp || 0));
           if (aqk > 0.01) { const ca = aquaOf(s); c[0] += (ca[0] - c[0]) * aqk; c[1] += (ca[1] - c[1]) * aqk; c[2] += (ca[2] - c[2]) * aqk; }
-          const tfk = (0.15 + 0.85 * (p.tf || 0)) * 0.9 * Math.max(0, 1 - 2.2 * S.tint) * (1 - (S.purp || 0));
+          const tfk = (0.15 + 0.85 * (p.tf || 0)) * 0.9 * (self._hueOn ? 0 : 1) * Math.max(0, 1 - 2.2 * S.tint) * (1 - (S.purp || 0));
           if (tfk > 0.01) { const ct = tiffOf(s); c[0] += (ct[0] - c[0]) * tfk; c[1] += (ct[1] - c[1]) * tfk; c[2] += (ct[2] - c[2]) * tfk; }
           if (self._bd.deep) { const dk = clamp(Math.hypot((p.x - C.x) / (RB * 0.95), (p.y - C.y + RB * 0.05) / (RB * 1.25)) * 1.25 - 0.45, 0, 1) * self._bd.deep * (1 - (S.purp || 0)) * Math.max(0, 1 - 2 * S.tint); if (dk > 0.01) c = mix3(c, [0, 70, 255], dk); }
           if (S.lobes && S.mode === 'vieni') { const L = S.lobes[S.mst === 'mercurio' && p.ly != null ? p.ly : Math.floor(p.seed) % 3]; blob(vivid(c, 1.55), p.x + L[0], p.y + L[1], r * 0.9, a * 1.15, p.z); }
@@ -2083,7 +2085,7 @@ class Component extends DCLogic {
         [-EY.sep, EY.sep].forEach((lon0, idx) => {
           const Lg = lon0 + C.turn * 0.95, B = -0.05 + EY.up - C.pitch * 0.4; // occhi un po' piu' in basso
           const ej = (S.ej && S.ej[idx]) || { x: 0, y: 0 };
-          const jx = ej.x, jy = ej.y;
+          const jk = Math.min(1, 0.46 / EY.sep) * (EY.sep > 0.5 ? 0.75 : 1), jx = ej.x * jk, jy = ej.y * jk;   // occhi distanti: ballano meno, restano nel corpo
           eyes.push({ idx: idx, x: C.x + Rs * Math.sin(Lg) * Math.cos(B) + jx, y: C.y - Rs * Math.sin(B) + (S.eyeDy || 0) + jy, z: Math.cos(Lg) * Math.cos(B), L: Lg, B: B });
         });
         eyes.sort((a, b) => a.z - b.z);

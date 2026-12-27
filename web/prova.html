@@ -47,6 +47,9 @@
   #ear-note { position: fixed; left: 0; right: 0; bottom: 34px; text-align: center; font-size: 17px; color: var(--dim); z-index: 6; pointer-events: none; transition: opacity .8s; }
   #level { flex: 1; min-width: 120px; height: 12px; border-radius: 6px; background: rgba(255,255,255,0.1); overflow: hidden; }
   #level i { display: block; height: 100%; width: 0; background: var(--ok); }
+  #hue { -webkit-appearance: none; appearance: none; width: 100%; height: 26px; border-radius: 13px; margin: 6px 0; outline: none;
+         background: linear-gradient(90deg, #f33, #fa3, #ff3, #3f3, #3fa, #3ff, #38f, #53f, #f3f, #f36); }
+  #hue::-webkit-slider-thumb { -webkit-appearance: none; width: 34px; height: 34px; border-radius: 50%; background: #fff; border: 4px solid #021018; }
   #menu { position: fixed; inset: 0; background: var(--panel); display: none; overflow-y: auto; -webkit-overflow-scrolling: touch;
           padding: max(16px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 24px max(20px, env(safe-area-inset-left));
           box-sizing: border-box; z-index: 3; }
@@ -104,7 +107,7 @@
 
 <div id="menu" role="dialog" aria-label="Menu">
   <div class="top">
-    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 occhi 4 · PROVA</span></h1>
+    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 materia · PROVA</span></h1>
     <button class="primary" id="back">Torna al wisp</button>
   </div>
   <div class="grid">
@@ -117,6 +120,10 @@
         <span class="label">Creatura nascosta<br><span class="hint">lo schermo resta nero finché non dici «Expecto Fatuus» (tasto 8)</span></span>
         <label class="switch"><input type="checkbox" id="hide-on"><span></span></label>
       </div>
+      <div class="row"><span class="label">Materia<br><span class="hint">di cosa è fatta la sua energia</span></span></div>
+      <div class="row"><div class="seg" id="body" style="flex-wrap:wrap"><button data-v="0">Di sempre</button><button data-v="1">Fiamma</button><button data-v="2">Fumo</button><button data-v="3">Plasma</button><button data-v="4">Aurora</button><button data-v="5">Gas</button><button data-v="6">Inchiostro</button></div></div>
+      <div class="row"><span class="label">Colore</span><button class="small" id="hue-off">Azzurro di sempre</button></div>
+      <div class="row"><input type="range" id="hue" min="0" max="359" step="1" aria-label="Colore di Piwo"></div>
       <div class="row"><span class="label">Occhi</span>
         <div class="seg" id="eyes"><button data-v="4">Originali</button><button data-v="0">A</button><button data-v="1">B</button><button data-v="2">C</button><button data-v="3">D</button></div>
       </div>
@@ -925,7 +932,7 @@ class Component extends DCLogic {
     // colore piu' vivo: allontana dal grigio
     const vivid = (c, k) => { const m = c[0] * 0.3 + c[1] * 0.5 + c[2] * 0.2; return [clamp(m + (c[0] - m) * k, 0, 255), clamp(m + (c[1] - m) * k, 0, 255), clamp(m + (c[2] - m) * k, 0, 255)]; };
     // cursore del colore: tinta 0-360 (null = azzurro di sempre). Cambia anche il secondo colore delle sfumature
-    const hsl = (H, s, l) => { const f = (n) => { const k = (n + H / 30) % 12; return 255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))); }; return [f(0), f(8), f(4)]; };
+    const hsl = (H0, s, l) => { const H = ((H0 % 360) + 360) % 360, f = (n) => { const k = (n + H / 30) % 12; return 255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))); }; return [f(0), f(8), f(4)]; };
     const BASE0 = { outer: PAL.outer[0], mid: PAL.mid[0], core: PAL.core[0], eye: PAL.eye[0], dark: PAL.dark[0] };
     self._pickHue = (H) => {
       const o = H == null; PAL.outer[0] = o ? BASE0.outer : hsl(H + 14, 0.95, 0.47); PAL.mid[0] = o ? BASE0.mid : hsl(H, 0.88, 0.6); PAL.core[0] = o ? BASE0.core : hsl(H - 8, 1, 0.92);
@@ -2087,14 +2094,16 @@ class Component extends DCLogic {
       vec2 b = smoothstep(vec2(0.), vec2(.09), v) * smoothstep(vec2(0.), vec2(.09), 1. - v); a *= b.x*b.y; c = clamp(c, 0., 1.35); gl_FragColor = vec4(min(c, 1.)*a, a);
     }`;
     const glStart = () => {
-      const cn = document.createElement('canvas'); cn.width = 336; cn.height = 400; const g = cn.getContext('webgl', { premultipliedAlpha: true, alpha: true, preserveDrawingBuffer: true }); if (!g) return { bad: 1 };
-      const sh = (ty, src) => { const s = g.createShader(ty); g.shaderSource(s, src); g.compileShader(s); if (!g.getShaderParameter(s, g.COMPILE_STATUS)) console.error(g.getShaderInfoLog(s)); return s; };
+      const cn = document.createElement('canvas'); cn.width = 336; cn.height = 400; const g = cn.getContext('webgl', { premultipliedAlpha: true, alpha: true, preserveDrawingBuffer: true }); if (!g) return { bad: 1 }; let bad = 0;
+      const sh = (ty, src) => { const s = g.createShader(ty); g.shaderSource(s, src); g.compileShader(s); if (!g.getShaderParameter(s, g.COMPILE_STATUS)) { console.error(g.getShaderInfoLog(s)); bad = 1; } return s; };
+      cn.addEventListener('webglcontextlost', (e) => { e.preventDefault(); GL = null; });
       const pr = g.createProgram(); g.attachShader(pr, sh(g.VERTEX_SHADER, 'attribute vec2 a; varying vec2 v; void main(){ v = a*.5 + .5; gl_Position = vec4(a, 0., 1.); }')); g.attachShader(pr, sh(g.FRAGMENT_SHADER, FRAG)); g.linkProgram(pr); g.useProgram(pr);
       g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.bindAttribLocation(pr, 0, 'a'); g.vertexAttribPointer(g.getAttribLocation(pr, 'a'), 2, g.FLOAT, false, 0, 0); g.enableVertexAttribArray(g.getAttribLocation(pr, 'a'));
-      const U = {}; for (const k of ['t', 'm', 'e', 'lag', 'cO', 'cM', 'cC', 'cB']) U[k] = g.getUniformLocation(pr, k); return { cn, g, U };
+      const U = {}; for (const k of ['t', 'm', 'e', 'lag', 'cO', 'cM', 'cC', 'cB']) U[k] = g.getUniformLocation(pr, k); return { cn, g, U, bad };
     };
     const matBody = (m, Q, A, cO, cM, cC) => {
-      if (!GL) GL = glStart(); if (GL.bad) return;
+      if (!GL) GL = glStart(); if (GL.bad) { self._bd = D0; return; }
+      const gw = ql >= 2 ? 252 : 336; if (GL.cn.width !== gw) { GL.cn.width = gw; GL.cn.height = Math.round(gw / 0.84); GL.g.viewport(0, 0, GL.cn.width, GL.cn.height); }
       const X = C.x, Y = C.y, dt = S.dt || 0.016; if (mlx == null || Math.hypot(mlx - X, mly - Y) > Q * 6) { mlx = X; mly = Y; }
       mlx += (X - mlx) * Math.min(1, dt * 3.4); mly += (Y - mly) * Math.min(1, dt * 3.4);
       const { g, U, cn } = GL, f3 = (l, c, k) => g.uniform3f(l, c[0] / 255 * k, c[1] / 255 * k, c[2] / 255 * k), cold = (1 - S.tint) * (1 - (S.purp || 0));
@@ -2257,9 +2266,9 @@ class Component extends DCLogic {
             : s < 0.55 ? mix3(cM, cAz, smoothst(0.2, 0.55, s))
             : mix3(cAz, cO, smoothst(0.55, 1, s));
           const a = smoothst(0, 0.3, s) * Math.pow(1 - s, 1.1) * 0.33 / Math.sqrt(QL[ql][2]) * self._bd.al * A; // nascono tenui: niente accumulo bianco al centro
-          const aqk = (0.35 + 0.65 * (p.aq || 0)) * 0.95 * Math.max(0, 1 - 2.2 * S.tint) * (1 - (S.purp || 0));
+          const aqk = (0.35 + 0.65 * (p.aq || 0)) * 0.95 * (self._hueOn ? 0 : 1) * Math.max(0, 1 - 2.2 * S.tint) * (1 - (S.purp || 0));
           if (aqk > 0.01) { const ca = aquaOf(s); c[0] += (ca[0] - c[0]) * aqk; c[1] += (ca[1] - c[1]) * aqk; c[2] += (ca[2] - c[2]) * aqk; }
-          const tfk = (0.15 + 0.85 * (p.tf || 0)) * 0.9 * Math.max(0, 1 - 2.2 * S.tint) * (1 - (S.purp || 0));
+          const tfk = (0.15 + 0.85 * (p.tf || 0)) * 0.9 * (self._hueOn ? 0 : 1) * Math.max(0, 1 - 2.2 * S.tint) * (1 - (S.purp || 0));
           if (tfk > 0.01) { const ct = tiffOf(s); c[0] += (ct[0] - c[0]) * tfk; c[1] += (ct[1] - c[1]) * tfk; c[2] += (ct[2] - c[2]) * tfk; }
           if (self._bd.deep) { const dk = clamp(Math.hypot((p.x - C.x) / (RB * 0.95), (p.y - C.y + RB * 0.05) / (RB * 1.25)) * 1.25 - 0.45, 0, 1) * self._bd.deep * (1 - (S.purp || 0)) * Math.max(0, 1 - 2 * S.tint); if (dk > 0.01) c = mix3(c, [0, 70, 255], dk); }
           if (S.lobes && S.mode === 'vieni') { const L = S.lobes[S.mst === 'mercurio' && p.ly != null ? p.ly : Math.floor(p.seed) % 3]; blob(vivid(c, 1.55), p.x + L[0], p.y + L[1], r * 0.9, a * 1.15, p.z); }
@@ -2753,7 +2762,7 @@ class Component extends DCLogic {
         [-EY.sep, EY.sep].forEach((lon0, idx) => {
           const Lg = lon0 + C.turn * 0.95, B = -0.05 + EY.up - C.pitch * 0.4; // occhi un po' piu' in basso
           const ej = (S.ej && S.ej[idx]) || { x: 0, y: 0 };
-          const jx = ej.x, jy = ej.y;
+          const jk = Math.min(1, 0.46 / EY.sep) * (EY.sep > 0.5 ? 0.75 : 1), jx = ej.x * jk, jy = ej.y * jk;   // occhi distanti: ballano meno, restano nel corpo
           eyes.push({ idx: idx, x: C.x + Rs * Math.sin(Lg) * Math.cos(B) + jx, y: C.y - Rs * Math.sin(B) + (S.eyeDy || 0) + jy, z: Math.cos(Lg) * Math.cos(B), L: Lg, B: B });
         });
         eyes.sort((a, b) => a.z - b.z);
@@ -3266,6 +3275,7 @@ class Component extends DCLogic {
     trail: load('trail', 2),
     sleep: load('sleep', 60),
     eyes: load('occhi', 1),
+    body: load('materia', 0), hue: load('tinta', null),
     clap: load('clap', true),
     full: load('full', true),          // schermo intero da solo, al primo tocco
     mrg: load('mrg', 2)
@@ -3310,6 +3320,11 @@ class Component extends DCLogic {
   const applyEyes = () => { Wisp.setEyes(cfg.eyes); document.querySelectorAll('#eyes button').forEach((b) => b.classList.toggle('on', +b.dataset.v === cfg.eyes)); };
   document.querySelectorAll('#eyes button').forEach((b) => { b.onclick = () => { cfg.eyes = +b.dataset.v; save('occhi', cfg.eyes); applyEyes(); }; });
   applyEyes();
+  const applyBody = () => { Wisp.setBody(cfg.body); Wisp.setHue(cfg.hue); document.querySelectorAll('#body button').forEach((b) => b.classList.toggle('on', +b.dataset.v === cfg.body)); $('hue').value = cfg.hue == null ? 188 : cfg.hue; $('hue').style.opacity = cfg.hue == null ? 0.55 : 1; };
+  document.querySelectorAll('#body button').forEach((b) => { b.onclick = () => { cfg.body = +b.dataset.v; save('materia', cfg.body); applyBody(); }; });
+  $('hue').oninput = (e) => { cfg.hue = +e.target.value; save('tinta', cfg.hue); applyBody(); };
+  $('hue-off').onclick = () => { cfg.hue = null; save('tinta', null); applyBody(); };
+  applyBody();
   $('hide-on').checked = !!cfg.hide;
   $('hide-on').onchange = (e) => { cfg.hide = e.target.checked; save('hide', cfg.hide); Wisp.setHidden(cfg.hide); };
   let lastCmd = '', lastAt = 0, finiteAt = 0, pend = null;

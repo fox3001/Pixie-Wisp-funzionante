@@ -437,14 +437,14 @@ class Component extends DCLogic {
     self._call = () => { if (!calm()) return; act(); if (Bh.kind === 'sleep' || Bh.kind === 'wake') { if (Bh.kind === 'sleep') startWake('piwo'); else Bh.why = 'piwo'; } else if (Bh.kind !== 'called') enterCalled(); };
     // qualcuno sta parlando (un decimo di secondo di parole che non sono comandi)
     self._talkTick = () => { act(); talk = Math.min(6, talk + 0.1); if (calm() && Bh.kind === 'sleep' && !Bh.deep && talk > 0.45) startWake('noise'); };
-    // battimani: salta per lo spavento, scappa in fondo in un angolo, trema e poi torna piano
+    // battimani: salta per lo spavento, scappa in fondo in un angolo e poi torna. Se dorme, si sveglia e basta
     const enterScared = () => {
-      setKind('scared', 5.2); act(); talk = 0; Bh.sx = C.x < VX ? -1 : 1; if (Math.random() < 0.25) Bh.sx = -Bh.sx;
+      setKind('scared', 3.6); act(); talk = 0; Bh.sx = C.x < VX ? -1 : 1; if (Math.random() < 0.25) Bh.sx = -Bh.sx;
       C.vx *= 0.1; C.vy = -330; C.tz = C.z; say('worry');
     };
     self._clap = () => {
       if (performance.now() - (self._sndAt || -9999) < 1300 || !calm() || time - noiseAt < 4) return;
-      noiseAt = time; act(); if (Bh.kind === 'sleep') startWake('clap'); else if (Bh.kind !== 'wake') enterScared();
+      noiseAt = time; act(); if (Bh.kind === 'sleep') startWake('noise'); else if (Bh.kind !== 'wake') enterScared();
     };
     self._sleepNow = () => { if (calm() && Bh.kind !== 'sleep') { goSleep(); } if (Bh.kind === 'sleep') { Bh.deep = 1; Bh.dur = 1e9; } };   // sonno a comando: le chiacchiere non lo svegliano
     self._life = () => Bh.kind;
@@ -507,10 +507,10 @@ class Component extends DCLogic {
       } else if (Bh.kind === 'scared') {
         S.eyeBigT = 1.28; S.browT = -1;
         if (t < 0.28) { halt(dt, 0.06); C.turnT = 0; C.pitchT = -0.3; S.str = 0.22 * Math.sin(Math.PI * t / 0.28); }      // sobbalzo
-        else if (t < 3.3) {
+        else if (t < 2.3) {
           S.str = 0;
           if (!Bh.ph) { Bh.ph = 1; C.tz = DEPTH * 0.97; C.sp = 4.6; const rg = rangeAt(C.tz, true); C.tx = Bh.sx < 0 ? rg.x0 : rg.x1; C.ty = rg.y1 - R * 0.1; }
-          if (runTo(dt) < 90 || t > 1.7) { halt(dt, 0.001); C.turnT = Math.sin(t * 5) * 0.25; C.pitchT = 0; C.shx = Math.sin(t * 74) * 4.5; if (Bh.ph === 1 && t > 1.6) { Bh.ph = 2; say('worry'); } }   // trema nell'angolo
+          if (runTo(dt) < 90 || t > 1.7) { halt(dt, 0.001); C.turnT = 0; C.pitchT = 0; }   // si ferma nell'angolo e ti guarda, fermo
           Bh.zk = 5;
         } else {
           if (Bh.ph < 3) { Bh.ph = 3; C.tz = DEPTH * 0.35; C.sp = 0.5; C.tx = VX + (C.x - VX) * 0.4; C.ty = VY + 20; }
@@ -1568,20 +1568,13 @@ class Component extends DCLogic {
       if (thr < 0 && hitT < 0.3) { C.x += Math.sin(hitT * 90) * 5 * (1 - hitT / 0.3); }   // sobbalzo
     };
     // DEPULSO / STUPEFICIUM: l'opposto di Accio, scaraventato in fondo al box
-    self._throw = () => { zs = C.z; pre = C.z > DEPTH * 0.2 ? 0.13 : 0; thr = pre ? -0.5 : 0; preT = 0; z0 = pre ? DEPTH * 0.08 : C.z; knock = false; Bh.kind = 'face'; Bh.t = 0; S.squint = 0; self._play('whoosh'); };
+    self._throw = () => { pre = 0; thr = 0; z0 = C.z; knock = false; Bh.kind = 'face'; Bh.t = 0; S.squint = 0; self._play('whoosh'); };
     const fling = (dt) => {
-      if (pre > 0) {
-        preT += dt; const k = Math.min(1, preT / pre), e = k * k * (3 - 2 * k);
-        if (S.mode !== 'normal') { pre = 0; thr = -1; return; }
-        C.z = C.tz = zs + (z0 - zs) * e; C.vx *= 0.8; C.vy *= 0.8; C.vz = 0; S.eyeBigT = 1.3; Bh.kind = 'face'; Bh.t = 0;
-        if (k >= 1) { pre = 0; thr = 0; z0 = C.z; S.eyeBigT = 1; } return;
-      }
       if (thr < 0) return; thr += dt;
       if (thr > 2.6 || S.mode !== 'normal') { thr = -1; S.squint = 0; return; }
       if (!knock && thr >= 0.36) { knock = true; self._play('wood'); }   // tocca il fondo: TOC
       const u = Math.min(1, thr / 0.45), out = 1 - Math.pow(1 - u, 3), far = DEPTH * 0.98;
-      const bounce = thr > 0.45 ? Math.exp(-(thr - 0.45) * 4) * Math.sin((thr - 0.45) * 16) * 60 : 0;
-      C.z = C.tz = Math.min(DEPTH, z0 + (far - z0) * out - Math.abs(bounce));
+      C.z = C.tz = Math.min(DEPTH, z0 + (far - z0) * out);   // sbalzato in fondo e basta: nessun rimbalzo
       C.x += (VX - C.x) * Math.min(1, dt * 3); C.tx = C.x; C.ty = C.y; C.vx = C.vy = C.vz = 0;
       S.squint = thr < 1.4 ? 1 : 0; Bh.kind = 'face'; Bh.t = 0;
     };

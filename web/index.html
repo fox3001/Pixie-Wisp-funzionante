@@ -31,6 +31,13 @@
         width: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 2 * var(--ms));
         height: calc(100vh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--mt) - var(--mb));
         height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--mt) - var(--mb)); }
+  /* La modalità film resta nella pagina: niente lettore video nativo, che su iPad
+     prende il controllo del fullscreen e impedisce alla pagina di ricevere i tasti HID. */
+  html.film-mode #cv { left: 0; top: 0; width: 100vw; height: 100vh; height: 100dvh; }
+  html.film-mode { --mt: 0px; --mb: 0px; --ms: 0px; }
+  /* Elemento di focus invisibile: mantiene attivo il destinatario dei tasti HID Bluetooth. */
+  #key-capture { position: fixed; left: -100px; top: 0; width: 1px; height: 1px; opacity: 0;
+                 pointer-events: none; overflow: hidden; }
 
   /* avvio: Safari vuole un tocco prima di far suonare qualcosa */
   #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #000; z-index: 5; }
@@ -85,6 +92,7 @@
 </head>
 <body>
 <canvas id="cv"></canvas>
+<div id="key-capture" tabindex="-1" aria-hidden="true"></div>
 
 <div id="start"><button class="primary" id="go">Tocca per iniziare</button></div>
 
@@ -106,8 +114,8 @@
       <div class="row"><span class="label">Schermo sempre acceso</span><span class="status" id="st-wake">…</span></div>
       <div class="row"><span class="label">Schermo intero<br><span class="hint" id="fs-why"></span></span><span class="status" id="st-full">…</span></div>
       <div class="row"><button id="full-btn">Vai a schermo intero</button></div>
-      <div class="row"><button id="film-btn">Modalità film (prova)</button></div>
-      <p class="hint">Modalità film: la creatura si apre nel lettore video a tutto schermo, come un film (tutte le barre spariscono). In prova: il telecomando lì dentro potrebbe non funzionare; per uscire tocca lo schermo e la X.</p>
+      <div class="row"><button id="film-btn">Modalità film</button></div>
+      <p class="hint">Modalità film: ingrandisce la creatura senza aprire il lettore video dell'iPad. Il telecomando Bluetooth continua a funzionare perché la pagina resta attiva.</p>
     </div>
 
     <div class="card">
@@ -263,32 +271,31 @@
     }
     if (!tried.length) fullErr = 'questo browser non permette lo schermo intero alle pagine (fullscreenEnabled=' + (document.fullscreenEnabled || document.webkitFullscreenEnabled || false) + ')';
   };
-  // MODALITA' FILM (prova): la creatura diventa un "video" e si apre nel lettore a tutto schermo dell'iPad,
-  // come un film: spariscono tutte le barre. Il telecomando li' dentro potrebbe non arrivare.
-  let filmV = null;
+  // MODALITA' FILM: espande il canvas dentro la pagina. Non usare il fullscreen
+  // del tag video: iOS trasferisce il video al player nativo e la pagina perde i tasti Bluetooth.
+  let filmMode = false;
   const film = () => {
-    const cv = $('cv');
-    if (!filmV) {
-      if (!cv.captureStream) { fullErr = 'modalità film non disponibile (captureStream)'; status(); return; }
-      filmV = document.createElement('video');
-      filmV.muted = true; filmV.playsInline = true; filmV.setAttribute('playsinline', ''); filmV.autoplay = true;
-      filmV.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.01;pointer-events:none';
-      document.body.appendChild(filmV);
-      filmV.srcObject = cv.captureStream(30);
-      try { const r = filmV.play(); if (r && r.catch) r.catch(() => {}); } catch (e) {}
-      $('film-btn').textContent = 'Pronto: tocca di nuovo per la modalità film';
-      return;
+    filmMode = !filmMode;
+    document.documentElement.classList.toggle('film-mode', filmMode);
+    $('film-btn').textContent = filmMode ? 'Esci dalla modalità film' : 'Modalità film';
+    closeMenu();
+    if (filmMode) goFull();
+    focusKeyCapture();
+    status();
+  };
+  const focusKeyCapture = () => {
+    // Non sottrarre il focus ai controlli del menu, salvo quando si sta assegnando un tasto.
+    if (isOpen() && !learning) return;
+    const target = $('key-capture');
+    if (document.activeElement !== target) {
+      try { target.focus({ preventScroll: true }); } catch (e) { try { target.focus(); } catch (_) {} }
     }
-    try {
-      if (filmV.webkitEnterFullscreen) filmV.webkitEnterFullscreen();
-      else if (filmV.requestFullscreen) filmV.requestFullscreen();
-      closeMenu();
-    } catch (e) { fullErr = 'modalità film: ' + ((e && e.message) || 'errore'); status(); }
   };
   $('go').onclick = () => {
     goFull();
     Wisp.unlockAudio();
     $('start').remove();
+    focusKeyCapture();
     keepAwake();
     if (cfg.voice) startVoice();
   };
@@ -297,11 +304,12 @@
   const menu = $('menu');
   const isOpen = () => menu.classList.contains('open');
   const openMenu = () => { menu.classList.add('open'); status(); renderMap(); };
-  const closeMenu = () => { menu.classList.remove('open'); stopLearn(); };
+  const closeMenu = () => { menu.classList.remove('open'); stopLearn(); focusKeyCapture(); };
   let tapT = 0, tapX = 0, tapY = 0;
   $('cv').addEventListener('click', () => goFull());
   $('cv').addEventListener('pointerdown', (e) => {
     Wisp.unlockAudio();
+    focusKeyCapture();
     const now = performance.now();
     if (now - tapT < 350 && Math.hypot(e.clientX - tapX, e.clientY - tapY) < 60) { tapT = 0; openMenu(); return; }
     tapT = now; tapX = e.clientX; tapY = e.clientY;
@@ -309,8 +317,13 @@
   $('back').onclick = () => { closeMenu(); goFull(); };
   $('full-btn').onclick = () => { closeMenu(); goFull(); };
   $('film-btn').onclick = film;
-  document.addEventListener('fullscreenchange', () => status());
-  document.addEventListener('webkitfullscreenchange', () => status());
+  document.addEventListener('fullscreenchange', () => { status(); focusKeyCapture(); });
+  document.addEventListener('webkitfullscreenchange', () => { status(); focusKeyCapture(); });
+  window.addEventListener('focus', focusKeyCapture);
+  window.addEventListener('pageshow', focusKeyCapture);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') focusKeyCapture();
+  });
   // pulsanti di prova ed elenco dei comandi vocali
   for (const [act, label] of ACTIONS) {
     const b = document.createElement('button'); b.textContent = label;
@@ -344,7 +357,8 @@
   $('learn-cancel').onclick = stopLearn;
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
-    const code = e.code || e.key;
+    // Alcune tastiere HID su iPad espongono il carattere ma non KeyboardEvent.code.
+    const code = e.code || (/^[0-9]$/.test(e.key) ? 'Digit' + e.key : e.key);
     $('lastkey').textContent = 'Ultimo tasto ricevuto: ' + keyName(e) + ' (' + code + ') alle ' + new Date().toLocaleTimeString('it-IT');
     if (learning) {
       e.preventDefault();
@@ -354,7 +368,7 @@
     if (!cfg.remote) return;
     const k = cfg.keys[code];
     if (k && !isOpen()) { e.preventDefault(); lastCmd = ''; run(k.action); }
-  });
+  }, true); // capture: intercetta i tasti anche se il focus è su un elemento interno
   const renderMap = () => {
     const box = $('map'); box.innerHTML = '';
     for (const [act, label] of ACTIONS) {

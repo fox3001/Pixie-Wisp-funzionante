@@ -205,7 +205,7 @@ class Component extends DCLogic {
       Object.assign({}, D0, { n: 1.25, r: 0.85, life: 1.05, up: 1.1, conv: 1.5, tb: 1.2, al: 0.8, la: [1.2, 0.5, 0.3], wi: 0.7, deep: 1, heart: 1 }),   // 3 cuore di luce
       Object.assign({}, D0, { n: 1.1, r: 0.9, life: 1.05, conv: 1.2, al: 0.75, la: [1, 0.75, 0.5], wi: 0.8, deep: 0.7, st: 1 }),                     // 4 polvere di stelle
       Object.assign({}, D0, { n: 1.5, r: 0.72, life: 2.1, up: 0.8, conv: 2.6, tb: 1.7, w: 0.85, al: 0.85, la: [0.9, 0.9, 0.9], wi: 2.6, deep: 0.5 })];  // 5 cometa
-    for (const k of ['medusa', 'topo', 'drago', 'galassia', 'batuffolo', 'fantasma']) BODIES.push(Object.assign({}, D0, { kind: k, la: [0.25, 0, 0], wi: 0 }));
+    for (let m = 1; m <= 6; m++) BODIES[m] = Object.assign({}, D0, { mat: m, la: [0.2, 0, 0], wi: 0 });
     self._pickBody = (n) => { self._bd = BODIES[n] || D0; }; self._pickBody(self._bodyN || 0);
     // tiene il centro dentro la scatola e rimbalza sui bordi
     // zona in cui puo' stare il centro alla profondita' z (piu' lontano = piu' piccolo = piu' spazio)
@@ -254,6 +254,14 @@ class Component extends DCLogic {
     const VIA = { outer: [165, 20, 150], mid: [240, 80, 185], core: [255, 214, 236] };
     // colore piu' vivo: allontana dal grigio
     const vivid = (c, k) => { const m = c[0] * 0.3 + c[1] * 0.5 + c[2] * 0.2; return [clamp(m + (c[0] - m) * k, 0, 255), clamp(m + (c[1] - m) * k, 0, 255), clamp(m + (c[2] - m) * k, 0, 255)]; };
+    // cursore del colore: tinta 0-360 (null = azzurro di sempre). Cambia anche il secondo colore delle sfumature
+    const hsl = (H, s, l) => { const f = (n) => { const k = (n + H / 30) % 12; return 255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))); }; return [f(0), f(8), f(4)]; };
+    const BASE0 = { outer: PAL.outer[0], mid: PAL.mid[0], core: PAL.core[0], eye: PAL.eye[0], dark: PAL.dark[0] };
+    self._pickHue = (H) => {
+      const o = H == null; PAL.outer[0] = o ? BASE0.outer : hsl(H + 14, 0.95, 0.47); PAL.mid[0] = o ? BASE0.mid : hsl(H, 0.88, 0.6); PAL.core[0] = o ? BASE0.core : hsl(H - 8, 1, 0.92);
+      PAL.dark[0] = o ? BASE0.dark : hsl(H + 14, 0.9, 0.08); self._hue2 = o ? [140, 90, 255] : hsl((H + 75) % 360, 0.95, 0.64); self._hueOn = !o;
+    };
+    self._pickHue(self._hue);
     // viola: quando viene colpito da "gelatina"
     const PURP = { outer: [125, 40, 255], mid: [185, 110, 255], core: [242, 218, 255], dark: [26, 4, 46] };
     // acquamarina: si mescola a strisce al colore di base
@@ -1361,88 +1369,69 @@ class Component extends DCLogic {
     const fbm2 = (x, y) => { let v = 0, a = 0.5; for (let o = 0; o < 4; o++) { v += a * vn(x, y); x = x * 2.03 + 1.7; y = y * 2.03 + 9.2; a *= 0.5; } return v; };
     const smoothst = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
     const mix3 = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
-    // ---- corpi con una forma tutta loro, disegnati con nastri e nuvole di luce (bordi sempre sfumati)
-    let lagX = null, lagY = 0, chain = null;
-    const rgba = (c, a) => 'rgba(' + Math.round(clamp(c[0], 0, 255)) + ',' + Math.round(clamp(c[1], 0, 255)) + ',' + Math.round(clamp(c[2], 0, 255)) + ',' + clamp(a, 0, 1).toFixed(3) + ')';
-    const PASS4 = [[2.5, 0.13], [1.7, 0.22], [1.05, 0.4], [0.5, 0.6]], PASS2 = [[1.9, 0.26], [0.8, 0.62]];
-    // nastro: f(u) -> [x, y], largo r0 all'inizio e r1 alla fine
-    const fil = (n, f, c0, c1, r0, r1, a0, a1, lite) => {
-      const P = []; for (let i = 0; i < n; i++) P.push(f(i / (n - 1)));
-      const a = P[0], b = P[n - 1], far = Math.hypot(a[0] - b[0], a[1] - b[1]) > r0;
-      ctx.globalAlpha = 1;
-      for (const [w, k] of (lite ? PASS2 : PASS4)) {
-        if (far) { const g = ctx.createLinearGradient(a[0], a[1], b[0], b[1]); g.addColorStop(0, rgba(c0, a0 * k)); g.addColorStop(1, rgba(c1, a1 * k)); ctx.fillStyle = g; } else ctx.fillStyle = rgba(c0, a0 * k);
-        const L = [], Rr = [];
-        for (let i = 0; i < n; i++) { const p = P[Math.max(0, i - 1)], q = P[Math.min(n - 1, i + 1)], dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy) || 1, r = (r0 + (r1 - r0) * i / (n - 1)) * w * 0.62; L.push([P[i][0] - dy / l * r, P[i][1] + dx / l * r]); Rr.push([P[i][0] + dy / l * r, P[i][1] - dx / l * r]); }
-        ctx.beginPath(); ctx.moveTo(L[0][0], L[0][1]); for (const q of L) ctx.lineTo(q[0], q[1]);
-        ctx.arc(b[0], b[1], r1 * w * 0.62, 0, 0.001); for (let i = n - 1; i >= 0; i--) ctx.lineTo(Rr[i][0], Rr[i][1]); ctx.closePath(); ctx.fill();
-        ctx.beginPath(); ctx.arc(b[0], b[1], r1 * w * 0.62, 0, 6.3); if (r1 > r0 * 0.5) ctx.fill();
+    // ---- MATERIA: il corpo come energia vera (fiamma, fumo, plasma, aurora, gas, inchiostro), calcolata punto per punto
+    // dalla scheda grafica. Prende i colori dell'incantesimo in corso e del cursore del colore.
+    let GL = null, mlx = null, mly = 0;
+    const FRAG = `precision highp float; varying vec2 v; uniform float t, m, e; uniform vec2 lag; uniform vec3 cO, cM, cC, cB;
+    float h(vec2 p){ p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
+    float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*f*(f*(f*6.-15.)+10.); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
+    const mat2 R = mat2(.8, .6, -.6, .8);
+    float fb(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5; i++){ s += a * n(p); p = R * p * 2.03 + 7.1; a *= .5; } return s; }
+    float wd(float y, float H){ return y < 0. ? sqrt(max(0., 1. - y*y/.92)) : pow(max(0., 1. - y/H), .82) * (1. + .1*sin(3.14*clamp(y/1.1, 0., 1.))); }
+    float fld(vec2 p, float H){ return wd(p.y, H) - abs(p.x) - (p.y < -.95 ? (-.95 - p.y)*2. : 0.) - (p.y > H ? (p.y - H) : 0.); }
+    void main(){
+      vec2 p = v * vec2(4.2, 5.) - vec2(2.1, 1.6); float g = clamp((p.y + .5)/2.8, 0., 1.);
+      p.x -= lag.x * pow(g, 1.4); p.y *= 1. + clamp(lag.y, -.4, .4) * .35 * g; float r = length(p); vec3 c = vec3(0.); float a = 0.;
+      if (m < 1.5) {                                             // FIAMMA: lingue che salgono e si staccano
+        float u = t * (1.7 + e), n1 = fb(vec2(p.x*1.25, p.y*.85 - u)), n2 = fb(vec2(p.x*2.6 + 5., p.y*1.35 - u*1.55));
+        vec2 q = p; q.x += (n1 - .5) * 1.5 * g; float f = fld(q, 2.3) - (n2 - .22) * 1.4 * smoothstep(-.25, 1.3, p.y);
+        float i = smoothstep(-.02, .85, f); a = smoothstep(-.04, .2, f); float k = i * (.42 + .85 * n2) + .1 * exp(-3.*dot(p*vec2(1., .8), p));
+        c = mix(cO * .75, cM, smoothstep(.05, .42, k)); c = mix(c, cC, smoothstep(.42, .85, k)); c += cO * .35 * exp(-pow((f - .06)/.1, 2.)); c *= mix(.72 + .5 * smoothstep(.35, .7, n2), 1., smoothstep(.35, .7, k)); c = mix(c, cM, .35 * smoothstep(.62, .3, n2) * smoothstep(.5, .9, k));
+      } else if (m < 2.5) {                                      // FUMO: volute dense, illuminate da dentro
+        vec2 w = vec2(fb(p*.95 + vec2(0., -t*.42)), fb(p*.95 + vec2(5.2, 1.3 - t*.36))), w2 = vec2(fb(p*1.1 + 2.1*w + vec2(1.7, 9.2 - t*.2)), fb(p*1.1 + 2.1*w + vec2(8.3, 2.8)));
+        float d = fb(p*1.25 + 2.6*w2 - vec2(0., t*.3)), dl = fb(p*1.25 + 2.6*w2 - vec2(0., t*.3) + p*.16); vec2 q = p + (w - .5) * 1.3 * (.3 + g);
+        float W = p.y < 0. ? wd(q.y, 3.) : (1. + .16*q.y) * smoothstep(2.7, .6, q.y); float f = W - abs(q.x) - (q.y < -.95 ? (-.95 - q.y)*2. : 0.);
+        a = smoothstep(-.12, .6, f) * smoothstep(.12, .5, d); float sh = clamp(.5 + (d - dl) * 5.5, 0., 1.), li = exp(-1.15*dot(p, p)*.8);
+        c = mix(cO*.7, cM, sh*.75 + .25*d) * (.6 + 1.1*li + .55*sh); c = mix(c, cC, li * smoothstep(.35, .75, d) * .85); a = clamp(a * (.68 + .45*sh + li*.6), 0., 1.);
+      } else if (m < 3.5) {                                      // PLASMA: filamenti elettrici attorno a un nucleo
+        vec2 q = p * vec2(1., .95); vec2 w = vec2(fb(q*1.3 + t*.35), fb(q*1.3 + vec2(4., -t*.4))) - .5; float R0 = length(q), an = atan(q.x, q.y);
+        float f1 = 1. - abs(2.*fb(q*1.15 + w*2.4 + vec2(0., -t*.5)) - 1.), f2 = 1. - abs(2.*fb(q*2.1 - w*2.8 + vec2(3., -t*.8)) - 1.);
+        float ed = 1.12 + .16*(fb(vec2(an*1.6, t*.8)) - .5) + .5*smoothstep(.75, 1., cos(an))*(fb(vec2(q.x*3., q.y*1.2 - t*2.)) - .1), ins = smoothstep(ed, ed*.72, R0);
+        float ar = pow(f1, 15.)*1.5 + pow(f2, 13.)*.8, co = exp(-R0*R0*5.), rim = exp(-pow((R0 - ed*.88)/.1, 2.));
+        c = cO*ins*.5 + mix(cM, cB, .5 + .5*sin(an*2. + t))*ar*ins*1.25 + vec3(1.)*pow(f1, 40.)*ins + cC*co*1.1 + mix(cM, cB, .35)*rim*(.35 + .7*f2); a = clamp(ins*.45 + ar*ins + co + rim*.75, 0., 1.);
+      } else if (m < 4.5) {                                      // AURORA: veli verticali che si piegano, il colore cambia salendo
+        float hh = clamp((p.y + 1.)/3.2, 0., 1.); vec3 up = mix(mix(cC, cM, smoothstep(0., .22, hh)), cB, smoothstep(.25, .8, hh));
+        for (int i = 0; i < 6; i++) { float k = float(i), s = k*2.13; float x0 = (k - 2.5)*.3*(1. - .35*g) + .32*sin(p.y*1.15 - t*.75 + s) + .8*(n(vec2(p.y*.8 - t*.45, s)) - .5);
+          float d = p.x - x0, st = .35 + .9*n(vec2((p.x + .2*sin(p.y*2. + s))*7. + s*3., p.y*.35 - t*.6)); float lo = -1.02 + .42*pow(abs(p.x), 1.6) + .07*sin(p.x*3. + s + t);
+          float b = exp(-pow(abs(d)/(.23 + .1*g), 1.5)) * smoothstep(lo - .1, lo + .45, p.y) * pow(clamp(1. - (p.y + .9)/(2.6 + .5*sin(s)), 0., 1.), .8) * st; c += up*b*.8; c += cC*b*exp(-pow((p.y - lo - .35)/.3, 2.))*.22; a += b; }
+        float gl = exp(-r*r*1.3); c += mix(cM, cC, .35)*gl*.75; a = clamp(a*.95 + gl*.7, 0., 1.);
+      } else if (m < 5.5) {                                      // GAS: la fiammella delle paludi, quasi trasparente, con il bordo acceso
+        vec2 q = p; q.x += (.34*sin(p.y*1.5 - t*1.9) + 1.1*(fb(vec2(p.x*.7, p.y*.9 - t*1.1)) - .5))*g*1.5; float wb = (fb(vec2(p.x*2.2, p.y*1.6 - t*1.4)) - .5)*.34, f = fld(q, 1.85 + .2*sin(t*1.3)) + wb, f3 = fld(q*vec2(1.55, 1.4) - vec2(0., -.12), 1.8) + wb*1.3;
+        float rim = .75*exp(-pow((f - .12)/.13, 2.)) + .55*exp(-pow((f - .24)/.3, 2.)), ins = smoothstep(0., .3, f), v1 = fb(vec2(q.x*2.4, q.y*1.1 - t*1.2)), tip = smoothstep(.9, 2.3, p.y);
+        c = mix(cO, cM, .55)*ins*(.34 + .4*v1) + mix(cM, cC, .45)*rim*(.85 + .5*smoothstep(.3, -.9, p.y)) + mix(cM, cC, .6)*(exp(-pow((f3 - .12)/.2, 2.))*.4 + smoothstep(0., .8, f3)*.6); c = mix(c, c*vec3(1.1) + cB*rim*.8, tip); a = clamp(ins*.5 + rim, 0., 1.);
+      } else {                                                   // INCHIOSTRO: due colori che si sciolgono l'uno nell'altro
+        vec2 q = p*1.0 + vec2(0., -t*.22) + .9*(vec2(fb(p*.9 + t*.15), fb(p*.9 + vec2(3., -t*.18))) - .5); for (int i = 1; i < 6; i++){ float k = float(i); q += vec2(.62/k*sin(k*1.55*q.y + t*.55 + .3*k), .5/k*cos(k*1.7*q.x + t*.4 + 1.7*k)); }
+        float s = .5 + .5*sin(q.x*2.6 + q.y*1.5), li = pow(1. - abs(sin(q.x*3.1 - q.y*2.2)), 5.); vec2 z = p + .22*vec2(sin(q.y*2.), cos(q.x*2.)) * (.5 + g); float f = fld(z, 2.2) - .75*g*fb(p*2. - vec2(0., t));
+        a = smoothstep(-.03, .42, f); c = mix(cB, cM, smoothstep(.2, .8, s)); c = mix(c, cO*.6, .55*smoothstep(.55, .0, abs(s - .5)*2.)*.7); c += cC*li*.75; c = mix(c, cC, .7*exp(-r*r*2.2)); c *= .7 + .5*smoothstep(0., .6, f);
       }
+      vec2 b = smoothstep(vec2(0.), vec2(.09), v) * smoothstep(vec2(0.), vec2(.09), 1. - v); a *= b.x*b.y; c = clamp(c, 0., 1.35); gl_FragColor = vec4(min(c, 1.)*a, a);
+    }`;
+    const glStart = () => {
+      const cn = document.createElement('canvas'); cn.width = 336; cn.height = 400; const g = cn.getContext('webgl', { premultipliedAlpha: true, alpha: true, preserveDrawingBuffer: true }); if (!g) return { bad: 1 };
+      const sh = (ty, src) => { const s = g.createShader(ty); g.shaderSource(s, src); g.compileShader(s); if (!g.getShaderParameter(s, g.COMPILE_STATUS)) console.error(g.getShaderInfoLog(s)); return s; };
+      const pr = g.createProgram(); g.attachShader(pr, sh(g.VERTEX_SHADER, 'attribute vec2 a; varying vec2 v; void main(){ v = a*.5 + .5; gl_Position = vec4(a, 0., 1.); }')); g.attachShader(pr, sh(g.FRAGMENT_SHADER, FRAG)); g.linkProgram(pr); g.useProgram(pr);
+      g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.bindAttribLocation(pr, 0, 'a'); g.vertexAttribPointer(g.getAttribLocation(pr, 'a'), 2, g.FLOAT, false, 0, 0); g.enableVertexAttribArray(g.getAttribLocation(pr, 'a'));
+      const U = {}; for (const k of ['t', 'm', 'e', 'lag', 'cO', 'cM', 'cC', 'cB']) U[k] = g.getUniformLocation(pr, k); return { cn, g, U };
     };
-    // massa: contorno chiuso riempito di luce, piu' chiaro attorno a (hx, hy), che sfuma verso il bordo
-    const mass = (P, hx, hy, R0, cin, cmid, cout, al) => {
-      let cx = 0, cy = 0; for (const p of P) { cx += p[0]; cy += p[1]; } cx /= P.length; cy /= P.length; ctx.globalAlpha = 1;
-      const g = ctx.createRadialGradient(hx, hy, 0, hx, hy, R0), N = 9; g.addColorStop(0, rgba(cin, al)); g.addColorStop(0.45, rgba(cmid, al * 0.9)); g.addColorStop(1, rgba(cout, al * 0.62)); ctx.fillStyle = g;
-      for (let k = 0; k < N; k++) { const s = 1.13 - 0.26 * k / (N - 1); ctx.beginPath(); P.forEach((p, i) => { const x = cx + (p[0] - cx) * s, y = cy + (p[1] - cy) * s; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); ctx.fill(); }
-    };
-    const oval = (x, y, rx, ry, wob) => { const P = []; for (let i = 0; i < 44; i++) { const a = i / 44 * 6.2832, w = 1 + (wob || 0) * (n1(i * 0.7 + time * 1.3) - 0.5) * Math.min(1, Math.min(i, 44 - i) / 6); P.push([x + Math.cos(a) * rx * w, y + Math.sin(a) * ry * w]); } return P; };
-    const formBody = (K, Q, A, cO, cM0, cC) => {
-      const X = C.x, Y = C.y, T = time, dt = S.dt || 0.016, cold = (1 - S.tint) * (1 - (S.purp || 0)), cM = vivid(cM0, 1.35), deep = mix3(vivid(cO, 1.3), [0, 80, 255], 0.4 * cold), W = [255, 255, 255], pink = mix3(cM, [255, 120, 190], 0.85 * cold);
-      if (lagX == null || Math.hypot(lagX - X, lagY - Y) > Q * 6) { lagX = X; lagY = Y; }
-      lagX += (X - lagX) * Math.min(1, dt * 3.2); lagY += (Y - lagY) * Math.min(1, dt * 3.2);
-      const lx = clamp(lagX - X, -Q * 1.5, Q * 1.5), ly = clamp(lagY - Y, -Q, Q), tn = C.turn || 0, al = 0.2 * A;
-      ctx.globalCompositeOperation = 'screen'; blob(deep, X, Y, Q * 2, 0.34 * A);
-      if (K === 'medusa') {
-        const pu = Math.sin(T * 2.6), w = Q * (1.06 + 0.08 * pu), hh = Q * (1.38 - 0.1 * pu), y0 = Y + Q * 0.55;
-        for (let i = 0; i < 10; i++) { const k = i / 9 * 2 - 1, L = Q * (1.15 + 0.5 * n1(i * 5.1)), ph = i * 1.7;
-          fil(16, (u) => [X + k * w * (0.86 - 0.25 * u) + Math.sin(T * 2.2 - u * 5 + ph) * Q * 0.17 * u + lx * u * 0.8, y0 + L * u + ly * u * 0.5], cM, deep, Q * 0.1, Q * 0.025, 0.9 * A, 0.3 * A); }
-        for (let i = 0; i < 3; i++) fil(14, (u) => [X + (i - 1) * Q * 0.32 + Math.sin(T * 1.7 - u * 4 + i * 2) * Q * 0.2 * u + lx * u * 0.6, y0 + Q * 0.95 * u], cC, cM, Q * 0.24, Q * 0.07, 0.6 * A, 0.2 * A);
-        const P = []; for (let i = 0; i <= 30; i++) { const a = Math.PI * i / 30; P.push([X - Math.cos(a) * w, y0 - Math.sin(a) * hh]); } for (let i = 1; i < 28; i++) { const k = 1 - i / 28 * 2; P.push([X + k * w, y0 + Math.abs(Math.sin(k * 7.85)) * Q * 0.13]); }
-        mass(P, X, Y - Q * 0.25, Q * 1.35, cC, cM, deep, al);
-        fil(40, (u) => { const a = Math.PI * (0.06 + 0.88 * u); return [X - Math.cos(a) * w * 0.99, y0 - Math.sin(a) * hh * 0.99]; }, W, W, Q * 0.05, Q * 0.05, 0.6 * A, 0.6 * A);
-        for (const k of [-0.5, 0, 0.5]) fil(16, (u) => [X + k * w * Math.sin(1.57 * (0.15 + 0.85 * u)) * 1.1, y0 - hh * Math.cos(1.45 * u) * 0.93], cC, cM, Q * 0.06, Q * 0.04, 0.4 * A, 0.25 * A);
-      } else if (K === 'topo') {
-        self._tw = Math.abs(lx) > 26 ? Math.sign(lx) : (self._tw || 1); self._td = (self._td == null ? 1 : self._td) + (self._tw - (self._td == null ? 1 : self._td)) * Math.min(1, dt * 4);
-        fil(30, (u) => [X + self._td * Q * (0.55 + 1.3 * Math.sin(u * 1.75)) + lx * u * 0.5, Y + Q * (0.62 - 1.45 * u * u * u) + Math.sin(T * 2.4 - u * 5) * Q * 0.13 * u], cM, pink, Q * 0.17, Q * 0.05, 0.95 * A, 0.95 * A);
-        for (const sd of [-1, 1]) { const l = sd * 0.66 + tn * 0.75, w = Math.max(0.4, Math.cos(l * 0.9)), tw = Math.sin(T * 1.3 + sd) > 0.93 ? Math.sin(T * 40) * 0.05 : 0, ex = X + Math.sin(l) * Q * 1.12 + lx * 0.12, ey = Y - Q * (0.9 + tw) + ly * 0.1;
-          mass(oval(ex, ey, Q * 0.5 * w, Q * 0.52, 0), ex, ey, Q * 0.75, cM, cM, deep, al * 1.15); mass(oval(ex, ey + Q * 0.04, Q * 0.29 * w, Q * 0.32, 0), ex, ey, Q * 0.4, pink, pink, pink, al * 1.3); }
-        mass(oval(X, Y + Q * 0.05, Q * 1.08, Q * 0.98, 0.07), X, Y - Q * 0.2, Q * 1.35, cC, cM, deep, al * 1.15);
-        for (const k of [-1, 1]) mass(oval(X + k * Q * 0.42 + tn * Q * 0.2, Y + Q * (0.98 + 0.03 * Math.sin(T * 9 + k)), Q * 0.2, Q * 0.13, 0), X + k * Q * 0.42, Y + Q, Q * 0.3, W, cC, cM, al * 1.4);
-        const nx = X + Math.sin(tn * 0.95) * Q * 0.86, ny = Y + Q * 0.5;
-        for (const k of [-1, 1]) for (let j = 0; j < 3; j++) fil(8, (u) => [nx + k * Q * (0.16 + 0.8 * u), ny + Q * ((j - 1) * 0.22 * u + 0.03 + 0.02 * Math.sin(T * 14 + j)) + Q * 0.05 * u * u], W, cC, Q * 0.03, Q * 0.014, 0.9 * A, 0.45 * A, 1);
-        blob(pink, nx, ny, Q * 0.3, 0.95 * A); blob([255, 215, 235], nx, ny - Q * 0.02, Q * 0.15, 0.95 * A);
-      } else if (K === 'drago') {
-        const N = 40, d = Q * 0.125; if (!chain || Math.hypot(chain[0][0] - X, chain[0][1] - Y) > Q * 8) chain = Array.from({ length: N }, (_, i) => [X + i * d * 0.7, Y - i * d * 0.4]);
-        chain[0][0] = X; chain[0][1] = Y - Q * 0.25;
-        for (let i = 1; i < N; i++) { const p = chain[i], q = chain[i - 1], u = i / N, wx = X + Math.sin(T * 1.5 - u * 7) * Q * 1.5 * Math.min(1, u * 1.6), wy = Y - Q * (0.3 + 1.5 * u) + Math.cos(T * 1.1 - u * 6) * Q * 0.2; p[0] += (wx - p[0]) * dt * 2.4; p[1] += (wy - p[1]) * dt * 2.4; const dx = p[0] - q[0], dy = p[1] - q[1], l = Math.hypot(dx, dy) || 1; p[0] = q[0] + dx / l * d; p[1] = q[1] + dy / l * d; }
-        const at = (u) => { const f = u * (N - 1.001), i = Math.floor(f), k = f - i; return [lerp(chain[i][0], chain[i + 1][0], k), lerp(chain[i][1], chain[i + 1][1], k)]; };
-        for (let i = 0; i < 46; i++) { const u = i / 45, q = at(u); blob(mix3(cM, deep, u * 0.7), q[0], q[1], Q * (0.72 * Math.pow(1 - u, 0.8) + 0.1), 0.5 * A); blob(cC, q[0], q[1], Q * (0.34 * (1 - u) + 0.04), 0.4 * A); }
-        for (let i = 7; i < N - 3; i += 3) { const p = chain[i], q = chain[i - 1], u = i / N, r = Q * 0.42 * (1 - u) + Q * 0.06; let nx = -(p[1] - q[1]) / d, ny = (p[0] - q[0]) / d; if (ny > 0) { nx = -nx; ny = -ny; } fil(6, (v) => [p[0] + nx * r * (0.6 + 1.1 * v) + (p[0] - q[0]) * v * 1.5, p[1] + ny * r * (0.6 + 1.1 * v)], cM, W, r * 0.4, r * 0.05, 0.8 * A, 0.7 * A, 1); }
-        for (const k of [-1, 1]) { const hx = X + Math.sin(k * 0.45 + tn * 0.8) * Q * 0.85; fil(14, (u) => [hx + k * Q * 0.4 * Math.sin(u * 1.9) + lx * 0.2 * u, Y - Q * (0.6 + 0.75 * u)], cM, W, Q * 0.2, Q * 0.03, 1 * A, 1 * A); }
-        mass(oval(X, Y + Q * 0.08, Q * 1.02, Q * 0.82, 0.05), X, Y - Q * 0.1, Q * 1.25, cC, cM, deep, al * 1.2);
-        for (const k of [-1, 1]) fil(16, (u) => [X + k * Q * (0.5 + 1.0 * u) + lx * 0.5 * u, Y + Q * (0.58 + 0.3 * Math.sin(u * 3.4 + T * 2.5) * u)], cC, cM, Q * 0.06, Q * 0.02, 0.95 * A, 0.5 * A);
-      } else if (K === 'galassia') {
-        const sp = T * 1.05; blob(cM, X, Y, Q * 1.25, 0.85 * A);
-        for (let a = 0; a < 4; a++) { const at = (u) => { const an = a * 1.5708 + sp + u * 3.5, r = Q * (0.25 + 1.15 * u); return [X + Math.cos(an) * r + lx * u * 0.6, Y + Math.sin(an) * r * 0.88 + ly * u * 0.6]; };
-          for (let i = 0; i < 34; i++) { const u = i / 33 * 0.8, q = at(u); blob(mix3(cC, u < 0.4 ? cM : mix3(cM, mix3(deep, [150, 80, 255], 0.6 * cold), (u - 0.4) * 2), Math.min(1, u * 2.4)), q[0], q[1], Q * (0.42 - 0.2 * u), 0.36 * A); }
-          fil(26, (u) => at(0.3 + u * 0.7), cC, mix3(deep, [150, 80, 255], 0.6 * cold), Q * 0.1, Q * 0.025, 0.5 * A, 0.8 * A);
-          for (let i = 0; i < 11; i++) { const p = at(0.2 + i * 0.075), tw = 0.5 + 0.5 * Math.sin(T * 5 + i * 2 + a); blob(W, p[0] + Math.sin(i * 7) * Q * 0.12, p[1] + Math.cos(i * 5) * Q * 0.12, Q * 0.11, (0.3 + 0.7 * tw) * A); } }
-        blob(W, X, Y - Q * 0.15, Q * 0.62, 0.8 * A);
-      } else if (K === 'batuffolo') {
-        for (let i = 0; i < 120; i++) { const an = i / 120 * 6.2832 + 0.1 * Math.sin(i * 9), L = Q * (0.42 + 0.34 * h(i * 3.3)) * (1 + 0.1 * Math.sin(T * 6 + i)), bx = Math.cos(an), by = Math.sin(an), cv = Math.sin(T * 2 + i * 0.6) * 0.22, wt = i % 4 === 0;
-          fil(6, (u) => [X + bx * (Q * 0.72 + L * u) - by * cv * L * u + lx * 0.55 * u, Y + by * (Q * 0.68 + L * u) + bx * cv * L * u + ly * 0.55 * u - Q * 0.1 * u], cM, wt ? cC : deep, Q * 0.15, Q * 0.015, 0.85 * A, (wt ? 0.8 : 0.5) * A, 1); }
-        for (const k of [-1, 1]) { const f = (u) => [X + k * Q * (0.2 + 0.42 * u) + lx * 0.35 * u, Y - Q * (0.75 + 0.85 * Math.sin(u * 1.5)) + Math.sin(T * 5 + k) * Q * 0.04 * u]; fil(12, f, cM, cC, Q * 0.07, Q * 0.05, 1 * A, 1 * A); const e = f(1); blob(cM, e[0], e[1], Q * 0.5, 0.9 * A); blob(W, e[0], e[1], Q * 0.24, 1 * A); }
-        mass(oval(X, Y, Q * 1.02, Q * 0.97, 0.12), X, Y - Q * 0.2, Q * 1.3, cC, cM, deep, al * 1.1);
-      } else {
-        const w = Q * 1.0, top = Y - Q * 1.12, bot = Y + Q * 0.98, P = [], sw = (v) => Math.sin(T * 2.4 - v * 3) * Q * 0.07 * v + lx * v * 0.6;
-        for (let i = 0; i <= 26; i++) { const a = Math.PI * i / 26; P.push([X - Math.cos(a) * w, top + w - Math.sin(a) * w]); }
-        for (let i = 1; i <= 8; i++) { const v = i / 8; P.push([X + w * (1 + 0.14 * v) + sw(v), top + w + (bot - top - w) * v]); }
-        for (let i = 1; i < 72; i++) { const k = i / 72; P.push([X + w * 1.14 * (1 - 2 * k) + sw(1), bot - Q * 0.12 + Q * 0.34 * Math.pow(Math.abs(Math.sin(k * Math.PI * 3)), 0.8) * (1 + 0.25 * Math.sin(T * 3 + k * 12)) + ly * 0.3]); }
-        for (let i = 8; i >= 1; i--) { const v = i / 8; P.push([X - w * (1 + 0.14 * v) + sw(v), top + w + (bot - top - w) * v]); }
-        for (const k of [-1, 1]) for (let i = 0; i < 12; i++) { const u = i / 11, wv = Math.sin(T * 2.2 + k) * 0.18; blob(mix3(cM, cC, u * 0.7), X + k * Q * (0.8 + 0.62 * u) + lx * 0.4 * u, Y + Q * (0.62 - (0.42 + wv) * Math.sin(u * 1.57)), Q * (0.36 - 0.05 * u), 0.5 * A); }
-        mass(P, X, Y - Q * 0.35, Q * 1.75, cC, cM, deep, al * 1.15);
-      }
-      ctx.globalAlpha = 1;
+    const matBody = (m, Q, A, cO, cM, cC) => {
+      if (!GL) GL = glStart(); if (GL.bad) return;
+      const X = C.x, Y = C.y, dt = S.dt || 0.016; if (mlx == null || Math.hypot(mlx - X, mly - Y) > Q * 6) { mlx = X; mly = Y; }
+      mlx += (X - mlx) * Math.min(1, dt * 3.4); mly += (Y - mly) * Math.min(1, dt * 3.4);
+      const { g, U, cn } = GL, f3 = (l, c, k) => g.uniform3f(l, c[0] / 255 * k, c[1] / 255 * k, c[2] / 255 * k), cold = (1 - S.tint) * (1 - (S.purp || 0));
+      g.uniform1f(U.t, time + 20); g.uniform1f(U.m, m); g.uniform1f(U.e, S.tint); g.uniform2f(U.lag, clamp((mlx - X) / Q, -1.6, 1.6), clamp((Y - mly) / Q, -1, 1));
+      f3(U.cO, vivid(cO, 1.3), 1); f3(U.cM, vivid(cM, 1.3), 1); f3(U.cC, cC, 1); f3(U.cB, mix3(cM, self._hue2 || [140, 90, 255], cold), 1); g.drawArrays(g.TRIANGLES, 0, 3);
+      ctx.globalCompositeOperation = 'screen'; blob(cO, X, Y - Q * 0.1, Q * 2.1, 0.32 * A);
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = A; const s = scaleAt(C.z) / curDS; ctx.drawImage(cn, X - 2.1 * Q * s, Y - 3.4 * Q * s, 4.2 * Q * s, 5 * Q * s); ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = 1;
     };
     const drawAltBody = (kind, Reff, A, cO, cM, cC) => {
       const RB = Reff * BODY, dts = S.dt || 0.016;
@@ -1515,7 +1504,7 @@ class Component extends DCLogic {
         ctx.filter = 'none';
       } else if (kind === 'scintille') {
         // fiamma "viva": centinaia di piccole fiammelle che nascono dal corpo, salgono, si torcono e svaniscono
-        if (self._bd.kind) { formBody(self._bd.kind, Reff * 0.98, A, cO, cM, cC); return; }
+        if (self._bd.mat) { matBody(self._bd.mat, Reff * BODY * 0.82, A, cO, cM, cC); return; }
         ctx.globalCompositeOperation = 'screen';
         if (S.alpha > 0.05) {
           fireAcc += dts * 460 * self._bd.n * QL[ql][2] * (1 - 0.3 * (S.nap || 0)) * (1 + S.tint) * (1 - 0.75 * clamp(S.melt || 0, 0, 1)); // piu' fiammelle, in proporzione alla creatura ingrandita
@@ -1968,7 +1957,7 @@ class Component extends DCLogic {
         const layers = [['outer', 2.7, 1.0, 0.045, 19], ['outer', 1.8, 1.0, 0.1 * nearK, 1], ['mid', 1.2, 0.72, 0.17, 7], ['core', 0.76, 0.4, 0.22, 13]];
         for (const Ly of (CORPO === 'strati' ? layers : CORPO === 'scintille' ? layers.slice(1) : [])) {
           let c = Ly[0] === 'core' ? col(Ly[0], tint) : vivid(col(Ly[0], tint), 1.35);
-          if (AQUA[Ly[0]]) c = q8(mix3(c, AQUA[Ly[0]], 0.45 * Math.max(0, 1 - 2.2 * tint) * (1 - (S.purp || 0))));
+          if (AQUA[Ly[0]]) c = q8(mix3(c, AQUA[Ly[0]], (self._hueOn ? 0 : 0.45) * Math.max(0, 1 - 2.2 * tint) * (1 - (S.purp || 0))));
           const m = Math.max(2, Math.round(spine.length * Ly[2]));
           for (let i = 0; i < m; i++) {
             const p = spine[i], sv = i / (m - 1);
@@ -2116,7 +2105,7 @@ class Component extends DCLogic {
             const mx = vs.reduce((s, e) => s + e.x, 0) / vs.length, my = vs.reduce((s, e) => s + e.y, 0) / vs.length;
             let mk = mixC([3, 8, 34], [40, 6, 0]);
             if (OV === 'maschera noBK') {
-              const bc = mix3(col('outer', tint), AQUA.outer, 0.45 * Math.max(0, 1 - 2.2 * tint) * (1 - (S.purp || 0)));
+              const bc = mix3(col('outer', tint), AQUA.outer, (self._hueOn ? 0 : 0.45) * Math.max(0, 1 - 2.2 * tint) * (1 - (S.purp || 0)));
               mk = q8([bc[0] * 0.1, bc[1] * 0.1, bc[2] * 0.1]);
             }
             ctx.globalCompositeOperation = 'source-over';
@@ -2360,7 +2349,7 @@ class Component extends DCLogic {
             }
           };
           const haloNoBK = () => {
-            const bc = mix3(col('outer', tint), AQUA.outer, 0.45 * Math.max(0, 1 - 2.2 * tint) * (1 - (S.purp || 0)));
+            const bc = mix3(col('outer', tint), AQUA.outer, (self._hueOn ? 0 : 0.45) * Math.max(0, 1 - 2.2 * tint) * (1 - (S.purp || 0)));
             // non nero: lo stesso colore del corpo, solo piu' scuro e profondo
             ctx.globalCompositeOperation = 'source-over';
             shapeGlow([bc[0] * 0.45, bc[1] * 0.45, bc[2] * 0.5], [[1.6, 1.4, 0.85], [1.3, 0.9, 0.8], [1.1, 0.5, 0.6]]);
@@ -2547,6 +2536,7 @@ class Component extends DCLogic {
     quality() { return wisp._q ? wisp._q() : null; },
     // angolo coperto: { on, corner: 'tr'|'tl'|'br'|'bl', w, h (dp), show }
     setZone(z) { wisp._zone = z; },
+    setHue(h) { wisp._hue = h; if (wisp._pickHue) wisp._pickHue(h); },
     setBody(n) { wisp._bodyN = n; if (wisp._pickBody) wisp._pickBody(n); },
     setEyes(n) { wisp._eyesN = n; if (wisp._pickEyes) wisp._pickEyes(n); },
     setTrail(n) { wisp._trail = n; },

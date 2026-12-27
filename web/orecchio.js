@@ -4,28 +4,31 @@
 (function () {
   // il comando, ovunque nella frase
   const G = {
-    accio: ['a cio', 'a ciò'],
     crucio: ['cruccio', 'tu cio', 'tu ciò', 'cu cio', 'cruz cio', 'brucio', 'eco insana', 'ecco insana', 'eco in sana', 'ecco in sana'],
     finite: ['finite', 'finite in cantate', 'finite incantati', 'finite incantata'],
     incendio: ['incendio', "l'incendio"],
     ciao: ['ciao'],
     vieni: ['vieni qui', 'vieni qua'],
     expecto: ['expect o fa tu', 'spetto fa tu', 'spetto fa tusk', 'expect o fa tusk', 'spetto fatu', 'aspetto fa tusk', 'experto fa tu', 'experto fa tusk', 'o fa tusk'],
-    depulso: ['de polso', 'de pulse o', 'dep uso', 'stupì fi ci um', 'stupì fi cio', 'fi ci um', 'superfici um', 'superfici cio', 'superfici un'],
-    gelatina: ['loco motor bibi', 'loco moto bibi', 'loco moto welby', 'loco motor welby', 'locomotore bibi', 'locomotore welby', 'e pozzi mise', 'epo si mise', 'epo xi mise', 'e pochi mise']
+    depulso: ['de polso', 'de pulse o', 'dep uso', 'stupì fi ci um', 'stupì fi cio', 'fi ci um', 'superfici um', 'superfici cio', 'superfici un', 'tutto fi cio', 'tu fi cio', 'superfici tusk', 'superfici fi cio'],
+    gelatina: ['loco motor bibi', 'loco moto bibi', 'loco moto welby', 'loco motor welby', 'locomotore bibi', 'e pozzi mise', 'epo si mise', 'epo xi mise', 'e pochi mise']
   };
   // valgono solo se dette DA SOLE, tra due silenzi
   const SOLO = {
-    accio: ['faccio', 'acsi', 'a su', 'laccio', 'caccio'], crucio: ['tuccio', 'cucù', 'crucis'],
+    crucio: ['tuccio', 'cucù', 'crucis'],
     ciao: ['ciò', 'cio', 'so', 'ciò più', 'so più', 'cia'], depulso: ['superfici', 'superficie', 'di polso'], incendio: ['incentivo', 'incendi'],
-    vieni: ['tieni qui', 'vai tieni qui'], expecto: ['aspetto fa tu', 'fa tusk', 'e fa tu', 'rispetto fa tusk', 'rispetto fa tu'], finite: ['finiti', 'limite']
+    vieni: ['tieni qui', 'vai tieni qui'], expecto: ['aspetto fa tu', 'fa tusk', 'e fa tu', 'rispetto fa tusk', 'rispetto fa tu'], finite: ['finiti', 'limite'], gelatina: ['locomotore welby']
   };
   // parole normali: servono da "esca", cosi' una frase qualsiasi non viene scambiata per un incantesimo
   const OTHER = ("faccio braccio laccio ghiaccio spaccio anch'io agio ho o a e è il la lo le i gli un una di da in con su per tra che chi non si ci mi ti vi se ma più come cosa questo questa quello quella sono sei siamo hanno ha abbiamo fare fatto fatta detto tutto tutti tutte bene adesso ora qui dentro dietro sotto sopra tavolo scatola vetro buio luce notte magia mago bacchetta bambini signori buonasera benvenuti guardate guarda vedete attenzione silenzio piano ancora sempre poi quando dove perché allora dunque ecco viene vengono venite venire vicino tieni so ciò cioè dio finito finita finiti finire fine fino infinite limite incendi incidente incentivo incantesimi incantesimo accende accendere spegne facciamo diciamo lasciamo possiamo dobbiamo parliamo aspetto aspetta rispetto effetto petto esperto polso impulso deposito deposto depresso diffuso espulso stupendo stupefacente superficie superficiale superfici tuccio tuo tu troppo grosso rosso croce lucio cristo trucco trucchi locomotiva pochi mesi impossibile possibile fattura fatti fate autobus giusto applauso spettacolo creatura piccolo piccola grande molto poco paura buona casa gatto acqua fuoco vento pioggia mano mani occhi testa grazie sì no va vai andiamo vediamo provare vuole può dopo tempo oggi sera anni volta mondo vita faccia dice lascia cucina parte passo pensiero capisce nessuno brucia bruciare laboratorio ingannare chiavi chiamate pompieri davanti posto gioco mangia idea").split(' ');
+  // il nome «Piwo»: il modello lo sente come "vivo", "pio", "pippo"... Vale ovunque nella frase
+  const NAME = new Set(['vivo', 'pio', 'pino', 'pippo', 'privo', 'pivio']);
+  const NAME_TXT = /^(ehi |dai |vai |e |o )?(più|piccolo)$|^dove sei più$/;   // «più» da solo, non in mezzo a un discorso
+  const named = (w, T) => w.some((x, i) => NAME.has(x) && (!T || !T[i] || T[i].conf >= 0.5)) || NAME_TXT.test(w.join(' '));
   const grammar = () => {
     const out = [];
     for (const d of [G, SOLO]) for (const c in d) for (const p of d[c]) if (out.indexOf(p) < 0) out.push(p);
-    for (const w of OTHER) if (out.indexOf(w) < 0) out.push(w);
+    for (const w of OTHER.concat(['a cio', 'ehi', 'piove', 'divo'], [...NAME])) if (out.indexOf(w) < 0) out.push(w);
     return JSON.stringify(out.concat('[unk]'));
   };
   // comandi presenti in un elenco di parole: [{c, a, b}] dalla parola a alla parola b (esclusa)
@@ -41,15 +44,17 @@
     return out;
   };
   // paroline che possono stare attaccate al comando: «Piwo, incendio!» (Piwo lo sente come "piu'", "piccolo"...)
-  const NEAR = new Set(["più", 'piccolo', 'pio', 'dai', 'vai', 'e', 'o', 'a', 'ora', 'adesso', 'allora', 'no', 'per', 'da', 'si', 'sì', '[unk]']);
+  const NEAR = new Set(["più", 'piccolo', 'pio', 'dai', 'vai', 'e', 'o', 'a', 'ora', 'adesso', 'allora', 'no', 'per', 'da', 'si', 'sì', '[unk]', 'ehi', 'pi'].concat([...NAME]));
   // Regola severa: un incantesimo vale solo se e' detto STACCATO dal resto, con una piccola pausa prima e dopo,
   // e se il riconoscitore ne e' abbastanza sicuro. Nel mezzo di un discorso non parte niente.
   class Judge {
     constructor() { this.reset(); }
-    reset() { this.n = 0; this.key = ''; this.cnt = 0; }
+    reset() { this.n = 0; this.key = ''; this.cnt = 0; this.nm = 0; this.called = false; }
     // mentre si parla (ogni decimo di secondo): risponde subito solo se finora e' stato detto il comando e basta
     partial(text) {
       const w = text.split(' ').filter(Boolean), h = find(w), key = w.join();
+      this.nm = !this.called && w.some((x) => NAME.has(x)) ? this.nm + 1 : 0;
+      if (this.nm >= 4 && h.length <= this.n) { this.called = true; this.nm = 0; return ['piwo']; }
       const extra = w.filter((x, i) => !NEAR.has(x) && !h.some((q) => i >= q.a && i < q.b)).length;
       if (h.length <= this.n || extra > 0) { this.key = ''; this.cnt = 0; return []; }
       if (key === this.key) this.cnt++; else { this.key = key; this.cnt = 1; }
@@ -58,16 +63,18 @@
     }
     // fine della frase: qui ci sono anche i tempi e la sicurezza di ogni parola
     final(res) {
-      const text = (res.text || '').trim(), w = text.split(' ').filter(Boolean), T = res.result || [], h = find(w), done = this.n;
+      const text = (res.text || '').trim(), w = text.split(' ').filter(Boolean), T = res.result || [], h = find(w), done = this.n, was = this.called;
       const sure = (a, b) => { let t = 0; for (let i = a; i < b; i++) t += T[i] ? T[i].conf : 1; return t / (b - a); };
       this.reset();
-      if (!h.length && !done) { for (const c in SOLO) if (SOLO[c].indexOf(text) >= 0 && sure(0, w.length) >= 0.66) return [c]; return []; }
-      return h.slice(done).filter((x) => {
+      const call = !was && named(w, T) ? ['piwo'] : [];
+      if (!h.length && !done) { for (const c in SOLO) if (SOLO[c].indexOf(text) >= 0 && sure(0, w.length) >= 0.66) return [c]; return call; }
+      const out = h.slice(done).filter((x) => {
         const s = sure(x.a, x.b);
         if (w.every((q, i) => NEAR.has(q) || h.some((y) => i >= y.a && i < y.b))) return s >= 0.45;
         const before = x.a === 0 || !T[x.a] || T[x.a].start - T[x.a - 1].end >= 0.25, after = x.b >= w.length || !T[x.b] || T[x.b].start - T[x.b - 1].end >= 0.25;
         return before && after && s >= 0.7;
       }).map((x) => x.c);
+      return out.length || done ? out : call;
     }
   }
 
@@ -112,7 +119,7 @@
       const old = this.rec; if (old) { try { old.remove(); } catch (e) {} }
       const r = new this.model.KaldiRecognizer(this.rate, grammar()); r.setWords(true);
       this.rec = r; this.recAt = Date.now(); this.recRate = this.rate; this.judge.reset(); this.sent = this.got = 0; this.gotAt = Date.now(); this.quiet = 0;
-      r.on('partialresult', (m) => { if (this.rec !== r) return; this.reply(); const t = m.result.partial || ''; this.quiet = t ? 0 : this.quiet + 1; this.fire(this.judge.partial(t)); });
+      r.on('partialresult', (m) => { if (this.rec !== r) return; this.reply(); const t = m.result.partial || ''; this.quiet = t ? 0 : this.quiet + 1; const c = this.judge.partial(t); if (t && t !== '[unk]') { if (t !== this.lastP) { this.lastP = t; this.lastPt = Date.now(); } if (!c.length && Date.now() - this.lastPt < 900) this.cb.onTalk && this.cb.onTalk(); } this.fire(c); });
       r.on('result', (m) => { if (this.rec !== r) return; this.reply(); const t = m.result.text || ''; const c = this.judge.final(m.result); if (t && t !== '[unk]') this.cb.onText(t); this.fire(c); });
       r.on('error', () => { this.bad = true; });
       if (this.on) this.state('ascolto');
@@ -173,6 +180,10 @@
       let pk = 0; for (let i = 0; i < b.length; i += 2) { const v = Math.abs(b[i]); if (v > pk) pk = v; }
       if (pk > 1e-7) this.soundAt = now;
       this.level = Math.max(pk, this.level * 0.8);
+      // rumore improvviso: molto piu' forte del fondo abituale della stanza (il fondo si impara da solo)
+      if (this.floor == null) this.floor = pk;
+      if (pk > 0.03 && pk > this.floor * 5 && this.cb.onNoise) this.cb.onNoise();
+      this.floor += (pk - this.floor) * (pk < this.floor ? 0.12 : 0.012);
       // volume automatico: la voce arriva piano, attraverso il box. Scende subito, risale lentamente
       const want = Math.min(20, 0.5 / Math.max(pk, 0.004));
       this.gain = want < this.gain ? want : this.gain + (want - this.gain) * 0.02;

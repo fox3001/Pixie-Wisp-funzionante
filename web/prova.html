@@ -104,7 +104,7 @@
 
 <div id="menu" role="dialog" aria-label="Menu">
   <div class="top">
-    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 legno 2 · PROVA</span></h1>
+    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 topolino · PROVA</span></h1>
     <button class="primary" id="back">Torna al wisp</button>
   </div>
   <div class="grid">
@@ -117,6 +117,11 @@
         <span class="label">Creatura nascosta<br><span class="hint">lo schermo resta nero finché non dici «Expecto Fatuus» (tasto 8)</span></span>
         <label class="switch"><input type="checkbox" id="hide-on"><span></span></label>
       </div>
+      <div class="row">
+        <span class="label">Si addormenta dopo<br><span class="hint">minuti senza comandi, voci o rumori. Lo svegliano «Piwo», «Ciao» o un rumore; un incantesimo parte subito</span></span>
+        <div class="seg" id="sleep"><button data-v="0">Mai</button><button data-v="60">1</button><button data-v="120">2</button><button data-v="240">4</button></div>
+      </div>
+      <div class="row"><button id="sleep-now">Fallo dormire adesso</button></div>
       <div class="row"><span class="label">Schermo sempre acceso</span><span class="status" id="st-wake">…</span></div>
       <div class="row"><span class="label">Fluidità</span><span class="status" id="st-fps">…</span></div>
       <div class="row"><span class="label">Schermo intero<br><span class="hint" id="fs-why"></span></span><span class="status" id="st-full">…</span></div>
@@ -128,7 +133,7 @@
     <div class="card">
       <h2>Comandi vocali</h2>
       <table class="cmds" id="cmd-list"></table>
-      <p class="hint">«Finite» ferma qualunque incantesimo in corso (crucio, incendio, gelatina, accio, vieni qui).</p>
+      <p class="hint">«Finite» ferma qualunque incantesimo in corso (crucio, incendio, gelatina, vieni qui) e sveglia Piwo se dorme.</p>
     </div>
 
     <div class="card">
@@ -225,7 +230,6 @@
     finite: ['finite', 'finiti', 'finitè', 'fenite', 'phinite', 'finnite', 'finitte', 'finitey', 'finitee', 'finit', 'feenite', 'finaite'],
     ciao: ['ciao', 'ciau', 'chao', 'tchao', 'cia', 'ciaoo', 'siao', 'ziao', 'ciauu', 'ciaoh', 'ciaone', 'sau', 'chiau', 'yao'],
     incendio: ['incendio', 'incendi', 'incendia', 'insendio', 'encendio', 'incendios', 'inchendio', 'insendjo', 'incendiu', 'incenzio', 'ingendio'],
-    accio: ['accio', 'acio', 'ascio', 'asio', 'acchio', 'achio', 'atcio', 'axio', 'hacio', 'akkio', 'acciu', 'accioh', 'aciu', 'atchio', 'aschio', 'ahcio', 'haccio'],
     gelatina: ['locomotor', 'locomoto', 'locomotore', 'lokomotor', 'locomotar', 'locomotur', 'wibbly', 'wibly', 'uibli', 'wibli', 'vibli', 'uibbli', 'wiblì', 'uiblì',
       'epoximise', 'epoxymise', 'epoximize', 'epoxymize', 'epossimise', 'eposimise', 'epossimais', 'epoximais', 'epoksimise', 'epossimize', 'epocsimise', 'epoxsimise', 'epoximaise', 'epossimaiz']
   };
@@ -235,7 +239,6 @@
     finite: /^(f|ph)[ie]+n+[ai]?[ie]*t/,
     ciao: /^[csztyg]i?a[ou]?(ne|h)?$/,
     incendio: /^[ie]n[cstzg]/,
-    accio: /^h?a[cstxzk]+[iy]?[aeiou]?h?$/,
     gelatina: /^(lo[ck]o|[wuvb]i?b+l|[uw]i?bl|e?p+o[xksc])/
   };
   // distanza massima accettata (parola da sola / dentro una frase lunga)
@@ -244,7 +247,6 @@
     finite: (n) => (n <= 5 ? 1 : 2),
     ciao: (n) => (n <= 3 ? 1 : 3),
     incendio: () => 1,
-    accio: (n) => (n >= 4 ? 1 : 0),
     gelatina: (n) => (n <= 5 ? 1 : n <= 8 ? 2 : 3)
   };
   // frasi: si cercano anche spezzate in piu' parole ("echo in sania", "loco motor ubli", "vieni qui")
@@ -337,6 +339,7 @@
     if (EXPECTO.test(joined)) return 'expecto';
     if (n === 1 && /^(exp|esp|ecsp|eksp)e[ck]?t{1,2}o$/.test(joined)) return 'expecto';
     if (DEPULSO.test(joined) && !/^stupef[ae]/.test(joined)) return 'depulso';
+    if (n === 1 && /^(piwo|pivo|piuo|pivò|pívo|piwoo)$/.test(joined)) return 'piwo';
     const sq = squash(joined);
     if (n === 1 && (SQNOT.has(joined) || SQNOT.has(sq))) return null;
     for (const cmd in SQPH) {
@@ -362,7 +365,8 @@
       if (hit) out.push(hit);
       i += used;
     }
-    return out;
+    const real = out.filter((c) => c !== 'piwo');   // «ciao Piwo» e' un ciao, non una chiamata
+    return real.length ? real : out;
   };
   // segue una frase che cresce mentre si parla: ogni comando parte una volta sola
   class Follower {
@@ -382,13 +386,13 @@
   const LIST = [
     ['incendio', 'Incendio', ['Incendio']],
     ['gelatina', 'Gelatina', ['Locomotor Wibbly', 'Epoximise']],
-    ['accio', 'Accio', ['Accio']],
     ['vieni', 'Vieni qui', ['Vieni qui', 'Dai vieni qui']],
     ['crucio', 'Crucio', ['Crucio', 'Echo Insania']],
     ['finite', 'Finite', ['Finite', 'Finite Incantatem']],
     ['ciao', 'Ciao', ['Ciao']],
     ['expecto', 'Expecto Fatuus', ['Expecto Fatuus']],
-    ['depulso', 'Depulso / Stupeficium', ['Depulso', 'Stupeficium']]
+    ['depulso', 'Stupeficium', ['Stupeficium', 'Depulso']],
+    ['piwo', 'Piwo (chiamalo)', ['Piwo']]
   ];
   const api = { checkText: (t) => { const c = commands(t); return c.length ? c[c.length - 1] : null; }, commands: commands, Follower: Follower, LIST: LIST };
   if (typeof module !== 'undefined') module.exports = api; else window.VoiceMatch = api;
@@ -402,28 +406,31 @@
 (function () {
   // il comando, ovunque nella frase
   const G = {
-    accio: ['a cio', 'a ciò'],
     crucio: ['cruccio', 'tu cio', 'tu ciò', 'cu cio', 'cruz cio', 'brucio', 'eco insana', 'ecco insana', 'eco in sana', 'ecco in sana'],
     finite: ['finite', 'finite in cantate', 'finite incantati', 'finite incantata'],
     incendio: ['incendio', "l'incendio"],
     ciao: ['ciao'],
     vieni: ['vieni qui', 'vieni qua'],
     expecto: ['expect o fa tu', 'spetto fa tu', 'spetto fa tusk', 'expect o fa tusk', 'spetto fatu', 'aspetto fa tusk', 'experto fa tu', 'experto fa tusk', 'o fa tusk'],
-    depulso: ['de polso', 'de pulse o', 'dep uso', 'stupì fi ci um', 'stupì fi cio', 'fi ci um', 'superfici um', 'superfici cio', 'superfici un'],
-    gelatina: ['loco motor bibi', 'loco moto bibi', 'loco moto welby', 'loco motor welby', 'locomotore bibi', 'locomotore welby', 'e pozzi mise', 'epo si mise', 'epo xi mise', 'e pochi mise']
+    depulso: ['de polso', 'de pulse o', 'dep uso', 'stupì fi ci um', 'stupì fi cio', 'fi ci um', 'superfici um', 'superfici cio', 'superfici un', 'tutto fi cio', 'tu fi cio', 'superfici tusk', 'superfici fi cio'],
+    gelatina: ['loco motor bibi', 'loco moto bibi', 'loco moto welby', 'loco motor welby', 'locomotore bibi', 'e pozzi mise', 'epo si mise', 'epo xi mise', 'e pochi mise']
   };
   // valgono solo se dette DA SOLE, tra due silenzi
   const SOLO = {
-    accio: ['faccio', 'acsi', 'a su', 'laccio', 'caccio'], crucio: ['tuccio', 'cucù', 'crucis'],
+    crucio: ['tuccio', 'cucù', 'crucis'],
     ciao: ['ciò', 'cio', 'so', 'ciò più', 'so più', 'cia'], depulso: ['superfici', 'superficie', 'di polso'], incendio: ['incentivo', 'incendi'],
-    vieni: ['tieni qui', 'vai tieni qui'], expecto: ['aspetto fa tu', 'fa tusk', 'e fa tu', 'rispetto fa tusk', 'rispetto fa tu'], finite: ['finiti', 'limite']
+    vieni: ['tieni qui', 'vai tieni qui'], expecto: ['aspetto fa tu', 'fa tusk', 'e fa tu', 'rispetto fa tusk', 'rispetto fa tu'], finite: ['finiti', 'limite'], gelatina: ['locomotore welby']
   };
   // parole normali: servono da "esca", cosi' una frase qualsiasi non viene scambiata per un incantesimo
   const OTHER = ("faccio braccio laccio ghiaccio spaccio anch'io agio ho o a e è il la lo le i gli un una di da in con su per tra che chi non si ci mi ti vi se ma più come cosa questo questa quello quella sono sei siamo hanno ha abbiamo fare fatto fatta detto tutto tutti tutte bene adesso ora qui dentro dietro sotto sopra tavolo scatola vetro buio luce notte magia mago bacchetta bambini signori buonasera benvenuti guardate guarda vedete attenzione silenzio piano ancora sempre poi quando dove perché allora dunque ecco viene vengono venite venire vicino tieni so ciò cioè dio finito finita finiti finire fine fino infinite limite incendi incidente incentivo incantesimi incantesimo accende accendere spegne facciamo diciamo lasciamo possiamo dobbiamo parliamo aspetto aspetta rispetto effetto petto esperto polso impulso deposito deposto depresso diffuso espulso stupendo stupefacente superficie superficiale superfici tuccio tuo tu troppo grosso rosso croce lucio cristo trucco trucchi locomotiva pochi mesi impossibile possibile fattura fatti fate autobus giusto applauso spettacolo creatura piccolo piccola grande molto poco paura buona casa gatto acqua fuoco vento pioggia mano mani occhi testa grazie sì no va vai andiamo vediamo provare vuole può dopo tempo oggi sera anni volta mondo vita faccia dice lascia cucina parte passo pensiero capisce nessuno brucia bruciare laboratorio ingannare chiavi chiamate pompieri davanti posto gioco mangia idea").split(' ');
+  // il nome «Piwo»: il modello lo sente come "vivo", "pio", "pippo"... Vale ovunque nella frase
+  const NAME = new Set(['vivo', 'pio', 'pino', 'pippo', 'privo', 'pivio']);
+  const NAME_TXT = /^(ehi |dai |vai |e |o )?(più|piccolo)$|^dove sei più$/;   // «più» da solo, non in mezzo a un discorso
+  const named = (w, T) => w.some((x, i) => NAME.has(x) && (!T || !T[i] || T[i].conf >= 0.5)) || NAME_TXT.test(w.join(' '));
   const grammar = () => {
     const out = [];
     for (const d of [G, SOLO]) for (const c in d) for (const p of d[c]) if (out.indexOf(p) < 0) out.push(p);
-    for (const w of OTHER) if (out.indexOf(w) < 0) out.push(w);
+    for (const w of OTHER.concat(['a cio', 'ehi', 'piove', 'divo'], [...NAME])) if (out.indexOf(w) < 0) out.push(w);
     return JSON.stringify(out.concat('[unk]'));
   };
   // comandi presenti in un elenco di parole: [{c, a, b}] dalla parola a alla parola b (esclusa)
@@ -439,15 +446,17 @@
     return out;
   };
   // paroline che possono stare attaccate al comando: «Piwo, incendio!» (Piwo lo sente come "piu'", "piccolo"...)
-  const NEAR = new Set(["più", 'piccolo', 'pio', 'dai', 'vai', 'e', 'o', 'a', 'ora', 'adesso', 'allora', 'no', 'per', 'da', 'si', 'sì', '[unk]']);
+  const NEAR = new Set(["più", 'piccolo', 'pio', 'dai', 'vai', 'e', 'o', 'a', 'ora', 'adesso', 'allora', 'no', 'per', 'da', 'si', 'sì', '[unk]', 'ehi', 'pi'].concat([...NAME]));
   // Regola severa: un incantesimo vale solo se e' detto STACCATO dal resto, con una piccola pausa prima e dopo,
   // e se il riconoscitore ne e' abbastanza sicuro. Nel mezzo di un discorso non parte niente.
   class Judge {
     constructor() { this.reset(); }
-    reset() { this.n = 0; this.key = ''; this.cnt = 0; }
+    reset() { this.n = 0; this.key = ''; this.cnt = 0; this.nm = 0; this.called = false; }
     // mentre si parla (ogni decimo di secondo): risponde subito solo se finora e' stato detto il comando e basta
     partial(text) {
       const w = text.split(' ').filter(Boolean), h = find(w), key = w.join();
+      this.nm = !this.called && w.some((x) => NAME.has(x)) ? this.nm + 1 : 0;
+      if (this.nm >= 4 && h.length <= this.n) { this.called = true; this.nm = 0; return ['piwo']; }
       const extra = w.filter((x, i) => !NEAR.has(x) && !h.some((q) => i >= q.a && i < q.b)).length;
       if (h.length <= this.n || extra > 0) { this.key = ''; this.cnt = 0; return []; }
       if (key === this.key) this.cnt++; else { this.key = key; this.cnt = 1; }
@@ -456,16 +465,18 @@
     }
     // fine della frase: qui ci sono anche i tempi e la sicurezza di ogni parola
     final(res) {
-      const text = (res.text || '').trim(), w = text.split(' ').filter(Boolean), T = res.result || [], h = find(w), done = this.n;
+      const text = (res.text || '').trim(), w = text.split(' ').filter(Boolean), T = res.result || [], h = find(w), done = this.n, was = this.called;
       const sure = (a, b) => { let t = 0; for (let i = a; i < b; i++) t += T[i] ? T[i].conf : 1; return t / (b - a); };
       this.reset();
-      if (!h.length && !done) { for (const c in SOLO) if (SOLO[c].indexOf(text) >= 0 && sure(0, w.length) >= 0.66) return [c]; return []; }
-      return h.slice(done).filter((x) => {
+      const call = !was && named(w, T) ? ['piwo'] : [];
+      if (!h.length && !done) { for (const c in SOLO) if (SOLO[c].indexOf(text) >= 0 && sure(0, w.length) >= 0.66) return [c]; return call; }
+      const out = h.slice(done).filter((x) => {
         const s = sure(x.a, x.b);
         if (w.every((q, i) => NEAR.has(q) || h.some((y) => i >= y.a && i < y.b))) return s >= 0.45;
         const before = x.a === 0 || !T[x.a] || T[x.a].start - T[x.a - 1].end >= 0.25, after = x.b >= w.length || !T[x.b] || T[x.b].start - T[x.b - 1].end >= 0.25;
         return before && after && s >= 0.7;
       }).map((x) => x.c);
+      return out.length || done ? out : call;
     }
   }
 
@@ -510,7 +521,7 @@
       const old = this.rec; if (old) { try { old.remove(); } catch (e) {} }
       const r = new this.model.KaldiRecognizer(this.rate, grammar()); r.setWords(true);
       this.rec = r; this.recAt = Date.now(); this.recRate = this.rate; this.judge.reset(); this.sent = this.got = 0; this.gotAt = Date.now(); this.quiet = 0;
-      r.on('partialresult', (m) => { if (this.rec !== r) return; this.reply(); const t = m.result.partial || ''; this.quiet = t ? 0 : this.quiet + 1; this.fire(this.judge.partial(t)); });
+      r.on('partialresult', (m) => { if (this.rec !== r) return; this.reply(); const t = m.result.partial || ''; this.quiet = t ? 0 : this.quiet + 1; const c = this.judge.partial(t); if (t && t !== '[unk]') { if (t !== this.lastP) { this.lastP = t; this.lastPt = Date.now(); } if (!c.length && Date.now() - this.lastPt < 900) this.cb.onTalk && this.cb.onTalk(); } this.fire(c); });
       r.on('result', (m) => { if (this.rec !== r) return; this.reply(); const t = m.result.text || ''; const c = this.judge.final(m.result); if (t && t !== '[unk]') this.cb.onText(t); this.fire(c); });
       r.on('error', () => { this.bad = true; });
       if (this.on) this.state('ascolto');
@@ -571,6 +582,10 @@
       let pk = 0; for (let i = 0; i < b.length; i += 2) { const v = Math.abs(b[i]); if (v > pk) pk = v; }
       if (pk > 1e-7) this.soundAt = now;
       this.level = Math.max(pk, this.level * 0.8);
+      // rumore improvviso: molto piu' forte del fondo abituale della stanza (il fondo si impara da solo)
+      if (this.floor == null) this.floor = pk;
+      if (pk > 0.03 && pk > this.floor * 5 && this.cb.onNoise) this.cb.onNoise();
+      this.floor += (pk - this.floor) * (pk < this.floor ? 0.12 : 0.012);
       // volume automatico: la voce arriva piano, attraverso il box. Scende subito, risale lentamente
       const want = Math.min(20, 0.5 / Math.max(pk, 0.004));
       this.gain = want < this.gain ? want : this.gain + (want - this.gain) * 0.02;
@@ -734,6 +749,7 @@ class Component extends DCLogic {
         happy: { n: [2, 3], f: [1150, 1550], up: 1.25, vol: 0.09, vib: 0.04, br: 0.3, d: [0.05, 0.09] }
       };
       this._say = (mood) => {
+        this._sndAt = performance.now();
         const P = VOICE[mood] || VOICE.happy, rr = Math.random;
         const n = P.n[0] + Math.floor(rr() * (P.n[1] - P.n[0] + 1)), parts = [];
         for (let k = 0; k < n; k++) {
@@ -774,6 +790,7 @@ class Component extends DCLogic {
     } catch (e) {}
   }
   _play(key) {
+    this._sndAt = performance.now();
     try {
       const ac = this._ac;
       if (!ac || !this._bank || !this._bank[key]) return;
@@ -986,15 +1003,15 @@ class Component extends DCLogic {
     const newTarget = () => {
       for (let k = 0; k < 12; k++) {
         // alterna davanti e fondo, cosi' la profondita' si vede
-        C.tz = Math.random() < 0.7 ? (C.z < DEPTH * 0.45 ? rnd(DEPTH * 0.6, DEPTH) : rnd(0, DEPTH * 0.25)) : rnd(0, DEPTH);
+        { const q = Math.random(); C.tz = q < 0.68 ? rnd(DEPTH * 0.62, DEPTH) : q < 0.92 ? rnd(DEPTH * 0.32, DEPTH * 0.65) : rnd(DEPTH * 0.08, DEPTH * 0.3); }
         const rg = rangeAt(C.tz, true);
-        C.tx = rnd(rg.x0, Math.max(rg.x0, rg.x1)); C.ty = rnd(rg.y0, Math.max(rg.y0, rg.y1));
+        C.tx = rnd(rg.x0, Math.max(rg.x0, rg.x1)); const yt = Math.min(rg.y1, rg.y0 + R * 0.45); C.ty = rnd(yt, Math.max(yt, rg.y1));   // in alto serve spazio per la fiamma
         if (!inZone(C.tx, C.ty, C.tz)) break;
       }
     };
     const smallTarget = () => {
       for (let k = 0; k < 12; k++) {
-        C.tz = clamp(C.z + rnd(-220, 220), 0, DEPTH);
+        C.tz = clamp(C.z + rnd(-170, 260), DEPTH * 0.2, DEPTH);
         const rg = rangeAt(C.tz, true);
         C.tx = clamp(C.x + rnd(-120, 120), rg.x0, Math.max(rg.x0, rg.x1)); C.ty = clamp(C.y + rnd(-60, 60), rg.y0, Math.max(rg.y0, rg.y1));
         if (!inZone(C.tx, C.ty, C.tz)) break;
@@ -1002,33 +1019,139 @@ class Component extends DCLogic {
     };
     C.turnT = 0; C.pitchT = 0;
     const Bh = { kind: 'face', t: 0, dur: 1.5, next: 0 };
+    // ---- CARATTERE: come un topolino nella sua gabbietta. Velocita' sempre diverse, corse a scatti con fermate secche,
+    // angoli da annusare, corse in fondo, momenti immobili in allerta; se intorno c'e' silenzio si addormenta.
+    let lastAct = 0, talk = 0, listenAt = -99, noiseAt = -99;
+    self._sleepAfter = self._sleepAfter == null ? 60 : self._sleepAfter;
+    const act = () => { lastAct = time; };
+    const setKind = (k, dur) => { Bh.kind = k; Bh.t = 0; Bh.dur = dur; Bh.ph = 0; Bh.next = 0; Bh.zk = 1; S.squint = 0; S.browT = 0; S.eyeBigT = 1; C.shx = 0; C.shy = 0; };
+    const speed = () => { const q = Math.random(); return q < 0.3 ? rnd(0.5, 1.1) : q < 0.75 ? rnd(1.2, 2.6) : rnd(2.8, 4.4); };
     const pickBehavior = () => {
+      if (self._sleepAfter > 0 && time - lastAct > self._sleepAfter && !self._hidden) { goSleep(); return; }
       const r = Math.random();
-      Bh.t = 0; S.squint = 0; C.shx = 0; C.shy = 0;
-      if (r < 0.30) {
-        // momenti calmi: gironzola piano
-        Bh.kind = 'drift'; Bh.dur = rnd(3, 7); C.sp = rnd(0.18, 0.35); smallTarget();
-      } else if (r < 0.48) {
-        // guarda verso un punto, poi ci va con calma
-        Bh.kind = 'aim'; Bh.dur = rnd(0.5, 1.1); newTarget(); C.sp = rnd(0.45, 1.0);
-      } else if (r < 0.60) {
-        Bh.kind = 'look'; Bh.dur = rnd(1.8, 4); Bh.next = 0;
-      } else if (r < 0.71) {
-        Bh.kind = 'face'; Bh.dur = rnd(1.2, 3); C.tz = rnd(0, 60); // quando ti guarda si avvicina
-      } else if (r < 0.92) {
-        // scatto brevissimo e veloce
-        Bh.kind = 'dash'; Bh.dur = rnd(0.35, 0.8); newTarget(); C.sp = rnd(2.6, 3.6);
-        if (Math.random() < 0.6) say('happy'); // quando scatta fa i suoi versetti
-      } else if (r < 0.96) {
-        // raramente si gira del tutto per guardarsi dietro: per un attimo gli occhi spariscono
-        Bh.kind = 'behind'; Bh.dur = rnd(0.7, 1.4); Bh.dir = Math.random() < 0.5 ? -1 : 1;
-      } else {
-        // (niente piu' urti contro le pareti: nel box col vetro sembravano errori) gironzola piano
-        Bh.kind = 'drift'; Bh.dur = rnd(3, 6); C.sp = rnd(0.18, 0.32); smallTarget();
+      if (r < 0.19) { setKind('drift', rnd(2, 6)); C.sp = rnd(0.15, 0.55); smallTarget(); }
+      else if (r < 0.45) {                                   // corsette a scatti, da una parte all'altra
+        setKind('scurry', 20); Bh.n = 1 + Math.floor(rnd(1, 5)); newTarget(); C.sp = speed();
+        if (Math.random() < 0.25) say('happy');
+      } else if (r < 0.66) toCorner();
+      else if (r < 0.77) { setKind('scurry', 20); Bh.n = 1; newTarget(); C.tz = rnd(DEPTH * 0.88, DEPTH); C.sp = rnd(2.6, 4.4); }   // via, di corsa in fondo
+      else if (r < 0.85) setKind('look', rnd(1.2, 3.5));
+      else if (r < 0.91) setKind('freeze', rnd(0.6, 1.7));   // immobile, in allerta
+      else if (r < 0.95) { setKind('aim', rnd(0.3, 1.1)); newTarget(); C.sp = speed(); }
+      else if (r < 0.98) { setKind('face', rnd(1, 2.4)); C.tz = rnd(DEPTH * 0.12, DEPTH * 0.45); }
+      else { setKind('behind', rnd(0.7, 1.4)); Bh.dir = Math.random() < 0.5 ? -1 : 1; }
+    };
+    const toCorner = () => {
+      setKind('corner', 9); Bh.sx = Math.random() < 0.5 ? -1 : 1; Bh.sy = Math.random() < 0.68 ? 1 : -1;
+      C.tz = rnd(DEPTH * 0.66, DEPTH); C.sp = speed();
+      const rg = rangeAt(C.tz, true); C.tx = Bh.sx < 0 ? rg.x0 + R * 0.2 : rg.x1 - R * 0.2; C.ty = Bh.sy < 0 ? rg.y0 + R * 0.6 : rg.y1; Bh.look = rnd(1.1, 3.6);
+      if (inZone(C.tx, C.ty, C.tz)) { C.tx = Bh.sx < 0 ? rg.x1 : rg.x0; Bh.sx = -Bh.sx; }
+    };
+    // si accuccia in basso e si addormenta
+    const goSleep = () => {
+      setKind('sleep', rnd(45, 110)); C.sp = 0.35; C.tz = clamp(C.z, DEPTH * 0.45, DEPTH * 0.85);
+      const rg = rangeAt(C.tz, true); C.tx = clamp(C.x + rnd(-60, 60), rg.x0, rg.x1); C.ty = rg.y1;
+      if (inZone(C.tx, C.ty, C.tz)) C.tx = VX;
+    };
+    // risveglio: sobbalzo, si stiracchia, si scrolla, sbatte gli occhi e ti guarda. Poi fa quello per cui e' stato svegliato
+    const startWake = (why) => {
+      setKind('wake', why === 'self' ? 2.3 : 1.75); Bh.why = why; S.squint = 1; C.tx = C.x; C.ty = C.y; C.vx = 0;
+      if (why !== 'self') { C.vy = -150; act(); } else lastAct = time - self._sleepAfter + rnd(25, 50);
+    };
+    // «Piwo!»: ovunque sia si gira verso di te e fa un balzetto in avanti
+    const enterCalled = () => {
+      setKind('called', rnd(2.4, 3.1)); act(); talk = 0; C.sp = 1; Bh.tilt = Math.random() < 0.5 ? -1 : 1;
+      C.vx *= 0.2; C.vy *= 0.2; C.tx = VX + (C.x - VX) * 0.45; C.ty = VY + (C.y - VY) * 0.4; C.tz = C.z; Bh.z1 = Math.max(0, Math.min(C.z - DEPTH * 0.34, DEPTH * 0.3));
+    };
+    const calm = () => S.mode === 'normal' && !self._hidden && thr < 0;
+    self._act = () => { act(); talk = 0; };
+    self._call = () => { if (!calm()) return; act(); if (Bh.kind === 'sleep' || Bh.kind === 'wake') { if (Bh.kind === 'sleep') startWake('piwo'); else Bh.why = 'piwo'; } else if (Bh.kind !== 'called') enterCalled(); };
+    // qualcuno sta parlando (un decimo di secondo di parole che non sono comandi)
+    self._talkTick = () => { act(); talk = Math.min(6, talk + 0.1); if (calm() && Bh.kind === 'sleep' && talk > 0.45) startWake('noise'); };
+    // rumore improvviso (non i versi di Piwo)
+    self._noise = () => {
+      if (performance.now() - (self._sndAt || -9999) < 1600) return;
+      act(); if (!calm()) return;
+      if (Bh.kind === 'sleep') { if (Bh.t > 2) startWake('noise'); }
+      else if (time - noiseAt > 7 && /drift|scurry|look|corner/.test(Bh.kind) && Math.random() < 0.5) { noiseAt = time; setKind('freeze', rnd(0.9, 1.8)); Bh.toYou = 1; }
+    };
+    self._sleepNow = () => { if (calm()) goSleep(); };
+    self._life = () => Bh.kind;
+    const LIFE = { scurry: 1, corner: 1, freeze: 1, sleep: 1, wake: 1, called: 1, listen: 1 };
+    const runTo = (dt) => {
+      const dx = C.tx - C.x, dy = C.ty - C.y, d = Math.max(1, Math.hypot(dx, dy)), acc = 650 * C.sp * Math.min(1, d / 110);
+      C.vx += dx / d * acc * dt; C.vy += dy / d * acc * dt;
+      const k = Math.pow(0.2, dt); C.vx *= k; C.vy *= k; Bh.zk = clamp(C.sp * 1.3, 1, 5);
+      C.turnT = clamp(C.vx / 260, -1.1, 1.1); C.pitchT = clamp(C.vy / 300, -0.9, 0.9);
+      return Math.hypot(d, (C.tz - C.z) * 0.5);
+    };
+    const halt = (dt, k) => { const q = Math.pow(k, dt); C.vx *= q; C.vy *= q; };
+    const life = (dt) => {
+      const t = Bh.t, D = Bh.dur;
+      if (Bh.kind === 'scurry') {
+        if (Bh.pause > 0) {
+          Bh.pause -= dt; halt(dt, 0.0008); C.tz = C.z + C.vz * 0.1; C.turnT = Bh.lx; C.pitchT = Bh.ly;
+          if (Bh.pause <= 0) { newTarget(); C.sp = speed(); Bh.leg = 0; }
+        } else {
+          Bh.leg = (Bh.leg || 0) + dt;
+          if (runTo(dt) < 45 || Bh.leg > (Bh.lim || 1.6)) {
+            Bh.n--; Bh.leg = 0; Bh.lim = rnd(0.5, 2.2);
+            if (Bh.n <= 0) { if (Math.random() < 0.5) setKind('freeze', rnd(0.4, 1.2)); else pickBehavior(); }
+            else { Bh.pause = Math.random() < 0.6 ? rnd(0.08, 0.4) : rnd(0.5, 1.4); Bh.lx = rnd(-1, 1); Bh.ly = rnd(-0.5, 0.6); }
+          }
+        }
+        if (t > D) pickBehavior();
+      } else if (Bh.kind === 'corner') {
+        if (Bh.ph === 0) { if (runTo(dt) < 40 || t > 3.5) { Bh.ph = 1; Bh.t1 = 0; } }
+        else {
+          // annusa l'angolo: il muso va dentro, piccoli colpetti nervosi
+          Bh.t1 += dt; halt(dt, 0.01); const u = Bh.t1, sn = n1(u * 1.7 + 5) > 0.45 ? 1 : 0.15;
+          C.turnT = Bh.sx * (1.15 + 0.16 * Math.sin(u * 13) * sn); C.pitchT = Bh.sy * (0.7 + 0.22 * Math.sin(u * 17 + 1) * sn); C.shx = Bh.sx * Math.abs(Math.sin(u * 8.5)) * 5 * sn;
+          if (u > Bh.look) { if (Math.random() < 0.6) { setKind('freeze', rnd(0.35, 0.9)); Bh.toYou = Math.random() < 0.5; } else pickBehavior(); }
+        }
+      } else if (Bh.kind === 'freeze') {
+        halt(dt, 0.0005); C.tz = C.z; S.eyeBigT = 1.1; Bh.next -= dt;
+        if (Bh.toYou) { C.turnT = 0; C.pitchT = 0; } else if (Bh.next <= 0) { C.turnT = rnd(-1, 1); C.pitchT = rnd(-0.4, 0.4); Bh.next = rnd(0.18, 0.7); }
+        if (t > D) { Bh.toYou = 0; pickBehavior(); }
+      } else if (Bh.kind === 'sleep') {
+        const dx = C.tx - C.x, dy = C.ty - C.y; C.vx += dx * 0.9 * dt; C.vy += dy * 0.9 * dt; halt(dt, 0.12); C.turnT = 0; C.pitchT = 0.35 * smoothst(1, 4, t);
+        // palpebre pesanti: si chiudono, si riaprono un attimo, poi cedono
+        const q = t < 1.4 ? 0.62 * smoothst(0, 1.3, t) : t < 2 ? 0.62 - 0.4 * smoothst(1.4, 1.7, t) : 0.22 + 0.78 * smoothst(2, 3.6, t);
+        S.squint = q; S.pulse = 1 + 0.045 * Math.sin((t - 3) * 1.55) * smoothst(3, 5, t);
+        if (t > D) startWake('self');
+      } else if (Bh.kind === 'wake') {
+        const f = Bh.why === 'self' ? 0.75 : 1, u = t * f; halt(dt, 0.05); C.tz = C.z;
+        S.squint = u < 0.18 ? 1 : u < 0.5 ? 1 - 0.75 * smoothst(0.18, 0.5, u) : 0.25 * (1 - smoothst(0.9, 1.2, u));
+        S.str = 0.2 * Math.sin(Math.PI * smoothst(0.05, 0.75, u));                          // si stiracchia
+        C.shx = u > 0.7 && u < 1.2 ? Math.sin(u * 44) * 8 * (1.2 - u) / 0.5 : 0; C.turnT = u > 0.7 && u < 1.2 ? Math.sin(u * 30) * 0.45 : 0; C.pitchT = u < 0.7 ? -0.35 * smoothst(0.1, 0.4, u) : 0;   // si scrolla
+        S.eyeBigT = u > 1.05 ? 1.15 : 1;
+        if (u > 1.22 && !Bh.ph) { Bh.ph = 1; S.blinkT = BL; if (Bh.why !== 'self') say('happy'); }
+        if (t > D) {
+          const w = Bh.why; S.str = 0; setKind('face', 2.2); C.tz = Math.max(DEPTH * 0.2, C.z - 160);
+          if (w === 'ciao') enterCiao(); else if (w === 'piwo') enterCalled(); else if (w === 'self') pickBehavior();
+        }
+      } else if (Bh.kind === 'called') {
+        C.turnT = 0; C.pitchT = t < 0.35 ? -0.25 : 0.06; S.eyeBigT = 1.16;
+        if (t < 0.3) halt(dt, 0.002);                        // si blocca e si gira verso di te
+        else {
+          if (!Bh.ph) { Bh.ph = 1; C.tz = Bh.z1; Bh.zk = 4.5; C.vy -= 90; say('happy'); }   // balzetto in avanti
+          C.vx += (C.tx - C.x) * 9 * dt; C.vy += (C.ty - C.y) * 9 * dt; halt(dt, 0.03);
+        }
+        if (t > 1.3) S.rollT = Bh.tilt * 0.2;
+        if (t > D) pickBehavior();
+      } else if (Bh.kind === 'listen') {
+        // ascolta senza capire: ti guarda e ogni tanto piega la testa, come un cane
+        halt(dt, 0.04); C.vy += Math.sin(time * 1.7) * 9 * dt; C.turnT = 0; C.pitchT = -0.06; S.eyeBigT = 1.06; Bh.next -= dt;
+        if (Bh.next <= 0) {
+          if (Bh.tl) { Bh.tl = 0; Bh.next = rnd(1.1, 3.4); }
+          else { Bh.side = Math.random() < 0.75 ? -(Bh.side || (Math.random() < 0.5 ? 1 : -1)) : (Bh.side || 1); Bh.tl = Bh.side * rnd(0.26, 0.44); Bh.next = rnd(0.9, 2.3); if (Math.random() < 0.5) S.blinkT = BL; }
+        }
+        S.rollT = Bh.tl || 0; S.browT = Bh.tl ? -0.3 : 0;
+        if (t > D || (talk < 0.25 && t > 2.5)) { listenAt = time; pickBehavior(); }
       }
     };
     // dopo uno scatto o un urto torna calmo
-    const calmAfter = () => { Bh.kind = 'drift'; Bh.t = 0; Bh.dur = rnd(2.5, 5); C.sp = rnd(0.18, 0.32); smallTarget(); };
+    const calmAfter = () => { setKind('drift', rnd(1.5, 4)); C.sp = rnd(0.18, 0.5); smallTarget(); };
     const enterOuch = () => { Bh.kind = 'ouch'; Bh.t = 0; Bh.dur = 1.15; S.blinkT = 0; self._play('bonk'); };
 
     // ---- incantesimi buffi: incendio (testa in fiamme), gelatina (si scioglie), accio (spiaccicato sul vetro)
@@ -1091,7 +1214,7 @@ class Component extends DCLogic {
 
     // ---- reazioni
     const enterCrucio = () => {
-      S.mode = 'crucio'; S.t = 0; C.vx = 0; C.vy = 0; C.turn = 0; C.pitch = 0; S.blinkT = 0;
+      S.mode = 'crucio'; S.t = 0; S.eyeBigT = 1; S.browT = 0; S.squint = 0; C.vx = 0; C.vy = 0; C.turn = 0; C.pitch = 0; S.blinkT = 0;
       self._play('lament');
     };
     const enterCiao = () => {
@@ -1204,18 +1327,25 @@ class Component extends DCLogic {
           self._play('stop'); endFx();
         }
         else if (S.mode === 'ciao') { S.sparkle = 1; self._play('stop'); }
+        else if (S.mode === 'normal' && Bh.kind === 'sleep') startWake('noise');
         else if (S.mode === 'normal' && Bh.kind !== 'ouch') { calmAfter(); self._play('stop'); } // se non soffre: si calma
       }
-      if (self._ciaoCmd) { self._ciaoCmd = false; if (S.mode === 'normal') enterCiao(); }
+      if (self._ciaoCmd) { self._ciaoCmd = false; if (S.mode === 'normal') { if (Bh.kind === 'sleep' && thr < 0) startWake('ciao'); else { S.eyeBigT = 1; S.squint = 0; C.shx = 0; enterCiao(); } } }
       if (self._crucioCmd) { self._crucioCmd = false; if (S.mode === 'normal') enterCrucio(); }
       if (self._fxCmd) { const k = self._fxCmd; self._fxCmd = null; if (S.mode === 'normal') enterFx(k); }
 
-      S.pulse = 1;
+      S.pulse = 1; S.rollT = 0;
       if (S.mode === 'normal') {
         // comportamento casuale: si guarda in giro, mira e va, guarda te, gironzola
         Bh.t += dt;
         const dx = C.tx - C.x, dy = C.ty - C.y, d = Math.max(1, Math.hypot(dx, dy));
-        if (Bh.kind === 'ouch') {
+        talk = Math.max(0, talk - dt * 0.35);
+        if (talk > 2.1 && time - listenAt > (Bh.rest || 6) && calm() && /drift|scurry|look|corner|freeze|aim|go|dash|face|behind/.test(Bh.kind)) {
+          setKind('listen', rnd(8, 17)); Bh.next = rnd(0.6, 1.8); Bh.tl = 0; Bh.rest = rnd(4, 10); C.tz = clamp(C.z, DEPTH * 0.18, DEPTH * 0.55); Bh.zk = 1.5;
+        }
+        if (self._sleepAfter > 0 && time - lastAct > self._sleepAfter + 14 && calm() && !LIFE[Bh.kind]) goSleep();
+        if (LIFE[Bh.kind]) life(dt);
+        else if (Bh.kind === 'ouch') {
           // ha sbattuto: strizza gli occhi e si scrolla, poi li riapre
           const t = Bh.t, D = Bh.dur, k = Math.max(0, 1 - t / D);
           const damp = Math.pow(0.02, dt); C.vx *= damp; C.vy *= damp; C.vz *= damp;
@@ -1260,8 +1390,7 @@ class Component extends DCLogic {
         }
         C.x += C.vx * dt; C.y += C.vy * dt;
         // movimento in profondita' verso C.tz, morbido
-        C.vz += clamp((C.tz - C.z) * 2.2, -320, 320) * dt;
-        C.vz *= Math.pow(0.25, dt);
+        { const zk = LIFE[Bh.kind] ? (Bh.zk || 1) : 1; C.vz += clamp((C.tz - C.z) * 2.2 * zk, -320 * zk, 320 * zk) * dt; C.vz *= Math.pow(0.25 / zk, dt); }
         C.z += C.vz * dt;
         const hitWall = box();
         if (Bh.kind === 'bump' && hitWall && hitWall !== 'bottom') enterOuch();
@@ -1639,6 +1768,14 @@ class Component extends DCLogic {
         }
       }
 
+      // sonno: la fiamma si abbassa e si raccoglie; al risveglio (o con un incantesimo) torna su in un attimo
+      {
+        const nap = S.mode === 'normal' && Bh.kind === 'sleep' ? smoothst(1.5, 4.5, Bh.t) : 0;
+        S.nap = (S.nap || 0) + (nap - (S.nap || 0)) * Math.min(1, dt * (nap ? 2 : 9));
+        S.roll = (S.roll || 0) + ((S.mode === 'normal' ? S.rollT : 0) - (S.roll || 0)) * Math.min(1, dt * 7.5);
+        if (S.mode === 'normal' && (S.nap > 0.003 || S.str)) { S.spx = 1 + 0.1 * S.nap - (S.str || 0) * 0.45; S.spy = 1 - 0.15 * S.nap + (S.str || 0); S.napSet = 1; }
+        else if (S.napSet) { S.napSet = 0; S.str = 0; if (S.mode === 'normal' || S.mode === 'ciao' || S.mode === 'crucio') { S.spx = 1; S.spy = 1; } }
+      }
       // testa: turn e pitch
       if (S.mode !== 'normal' && !FX[S.mode]) { C.turnT = 0; C.pitchT = 0; C.shx = 0; C.shy = 0; }
       S.brow += (S.browT - S.brow) * Math.min(1, dt * 9);
@@ -1895,7 +2032,7 @@ class Component extends DCLogic {
         // fiamma "viva": centinaia di piccole fiammelle che nascono dal corpo, salgono, si torcono e svaniscono
         ctx.globalCompositeOperation = 'screen';
         if (S.alpha > 0.05) {
-          fireAcc += dts * 460 * QL[ql][2] * (1 + S.tint) * (1 - 0.75 * clamp(S.melt || 0, 0, 1)); // piu' fiammelle, in proporzione alla creatura ingrandita
+          fireAcc += dts * 460 * QL[ql][2] * (1 - 0.3 * (S.nap || 0)) * (1 + S.tint) * (1 - 0.75 * clamp(S.melt || 0, 0, 1)); // piu' fiammelle, in proporzione alla creatura ingrandita
           while (fireAcc >= 1) {
             fireAcc -= 1;
             const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * RB * 0.75;
@@ -1907,7 +2044,7 @@ class Component extends DCLogic {
         let n = 0;
         for (const p of fire) {
           p.age += dts; if (p.age >= p.life) continue;
-          p.vy -= 260 * dts * (1 + 0.4 * S.tint);
+          p.vy -= 260 * dts * (1 + 0.4 * S.tint) * (1 - 0.72 * (S.nap || 0));
           p.vx += (n1(p.seed + time * 3 + p.y * 0.01) - 0.5) * 240 * dts;
           p.vx *= Math.pow(0.3, dts);
           if (S.stir > 0.01) {
@@ -1941,7 +2078,7 @@ class Component extends DCLogic {
         fire.length = n;
         // fumo di luce: pochi sbuffi grandi e tenui che salgono, si allargano e svaniscono
         if (S.alpha > 0.05 && S.mode !== 'gelatina' && !(S.fire > 0.1)) {
-          smokeAcc += dts * 13;
+          smokeAcc += dts * (13 - 8 * (S.nap || 0));
           while (smokeAcc >= 1) {
             smokeAcc -= 1;
             wisps.push({ x: C.x + (Math.random() - 0.5) * RB * 0.9, y: C.y - RB * rnd(0.3, 0.75), z: C.z, vx: -C.vx * 0.12 + rnd(-16, 16), vy: -rnd(55, 105), age: 0, life: rnd(1.3, 2.3), r: RB * rnd(0.3, 0.5), seed: Math.random() * 100 });
@@ -2299,11 +2436,12 @@ class Component extends DCLogic {
           ctx.rotate(an); ctx.scale(1 + st * 0.35, 1 / (1 + st * 0.35)); ctx.rotate(-an);
         }
         ctx.translate(-C.x, -C.y);
+        if (Math.abs(S.roll || 0) > 0.002) { ctx.translate(C.x, C.y + R * 0.25); ctx.rotate(S.roll); ctx.translate(-C.x, -C.y - R * 0.25); }
         if (S.spx !== 1 || S.spy !== 1) { ctx.translate(C.x, C.y); ctx.scale(S.spx, S.spy); ctx.translate(-C.x, -C.y); }
       } else { JL.sx = 1; JL.vx = 0; JL.sy = 1; JL.vy = 0; }
       ctx.globalCompositeOperation = 'lighter';
 
-      const A = S.alpha * (S.gfade == null ? 1 : S.gfade) * (1 - 0.45 * (C.z / DEPTH)), tint = S.tint; // da lontano un po' piu' tenue
+      const A = S.alpha * (S.gfade == null ? 1 : S.gfade) * (1 - 0.4 * (C.z / DEPTH)) * (1 - 0.28 * (S.nap || 0)), tint = S.tint; // da lontano un po' piu' tenue
       // tipo di corpo: strati (attuale) | plasma | scintille | candela
       const CORPO = (self.props && self.props.corpo) || 'scintille';
       if (bodyVisible() && A > 0.005 && spine.length) {
@@ -2905,6 +3043,11 @@ class Component extends DCLogic {
     // angolo coperto: { on, corner: 'tr'|'tl'|'br'|'bl', w, h (dp), show }
     setZone(z) { wisp._zone = z; },
     setTrail(n) { wisp._trail = n; },
+    setSleep(sec) { wisp._sleepAfter = sec; },
+    sleepNow() { if (wisp._sleepNow) wisp._sleepNow(); },
+    talk() { if (wisp._talkTick) wisp._talkTick(); },
+    noise() { if (wisp._noise) wisp._noise(); },
+    life() { return wisp._life ? wisp._life() : null; },
     setHidden(on) { if (wisp._setHidden) wisp._setHidden(on); else wisp._hidden = !!on; },
     // comandi: crucio, finite (stop), ciao, incendio, gelatina, accio, vieni
     command(cmd) {
@@ -2912,6 +3055,9 @@ class Component extends DCLogic {
       // solo le magie (non ciao / vieni qui); se un incantesimo e' gia' in corso parte solo con finite
       if (cmd === 'expecto') { if (wisp._appear) wisp._appear(); return; }
       if (wisp._hidden) return;   // nascosta: ascolta solo Expecto Fatuus
+      if (cmd === 'piwo') { if (wisp._call) wisp._call(); return; }
+      if (cmd === 'accio') return;   // tolto: con il riflesso sul vetro non rendeva
+      if (wisp._act) wisp._act();
       const idle = wisp._S && wisp._S.mode === 'normal';
       if (cmd === 'depulso' || cmd === 'stupeficium') { if (idle && wisp._throw) { wisp._spell('depulso'); wisp._throw(); } return; }
       if (wisp._spell && (cmd === 'finite' || cmd === 'stop' || (idle && (cmd === 'crucio' || cmd === 'incendio' || cmd === 'gelatina' || cmd === 'accio')))) wisp._spell(cmd === 'stop' ? 'finite' : cmd);
@@ -2934,7 +3080,7 @@ class Component extends DCLogic {
   const $ = (id) => document.getElementById(id);
   // comandi: [azione, nome]; tasti che manda l'app Pixie Remote
   const ACTIONS = VoiceMatch.LIST.map((c) => [c[0], c[1]]);
-  const KEYNUM = { crucio: '1', finite: '2', ciao: '3', incendio: '4', gelatina: '5', accio: '6', vieni: '7', expecto: '8', depulso: '9' };
+  const KEYNUM = { crucio: '1', finite: '2', ciao: '3', incendio: '4', gelatina: '5', piwo: '6', vieni: '7', expecto: '8', depulso: '9' };
   const load = (k, d) => { try { const v = localStorage.getItem('pw-' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
   const save = (k, v) => { try { localStorage.setItem('pw-' + k, JSON.stringify(v)); } catch (e) {} };
   const cfg = {
@@ -2948,11 +3094,12 @@ class Component extends DCLogic {
     zone: load('zone', { on: false, corner: 'tr' }),
     off: load('off', {}),
     trail: load('trail', 2),
+    sleep: load('sleep', 60),
     mrg: load('mrg', 2)
   };
 
   // tasti 1-7 gia' assegnati; "stop" si chiama ora "finite"
-  for (const c in cfg.keys) if (cfg.keys[c].action === 'stop') cfg.keys[c].action = 'finite';
+  for (const c in cfg.keys) { if (cfg.keys[c].action === 'stop') cfg.keys[c].action = 'finite'; if (cfg.keys[c].action === 'accio') cfg.keys[c].action = 'piwo'; }   // il tasto di Accio ora chiama Piwo
   if (load('keysV', 0) < 4) {
     for (const a in KEYNUM) { const code = 'Digit' + KEYNUM[a]; if (!cfg.keys[code]) cfg.keys[code] = { action: a, name: KEYNUM[a] }; }
     save('keys', cfg.keys); save('keysV', 4);
@@ -2975,6 +3122,10 @@ class Component extends DCLogic {
   const applyTrail = () => { Wisp.setTrail(cfg.trail); document.querySelectorAll('#trail button').forEach((b) => b.classList.toggle('on', +b.dataset.v === cfg.trail)); };
   document.querySelectorAll('#trail button').forEach((b) => { b.onclick = () => { cfg.trail = +b.dataset.v; save('trail', cfg.trail); applyTrail(); }; });
   applyTrail();
+  const applySleep = () => { Wisp.setSleep(cfg.sleep); document.querySelectorAll('#sleep button').forEach((b) => b.classList.toggle('on', +b.dataset.v === cfg.sleep)); };
+  document.querySelectorAll('#sleep button').forEach((b) => { b.onclick = () => { cfg.sleep = +b.dataset.v; save('sleep', cfg.sleep); applySleep(); }; });
+  $('sleep-now').onclick = () => { closeMenu(); Wisp.sleepNow(); };
+  applySleep();
   $('hide-on').checked = !!cfg.hide;
   $('hide-on').onchange = (e) => { cfg.hide = e.target.checked; save('hide', cfg.hide); Wisp.setHidden(cfg.hide); };
   let lastCmd = '', lastAt = 0, finiteAt = 0, pend = null;
@@ -2985,6 +3136,7 @@ class Component extends DCLogic {
     if (cfg.off[cmd]) return;   // incantesimo disattivato dal menu
     lastCmd = cmd; lastAt = now;
     clearInterval(pend); pend = null;
+    if (cmd === 'piwo') { lastAt = 0; Wisp.command(cmd); return; }
     if (cmd === 'finite') finiteAt = now;
     else if (now - finiteAt < 4000 && Wisp.mode() !== 'normal') {
       // subito dopo «Finite» aspetta che Piwo sia tornato normale, invece di perdere il comando
@@ -3201,6 +3353,8 @@ class Component extends DCLogic {
   const note = (t, ms) => { const n = $('ear-note'); n.textContent = t; n.style.opacity = 1; clearTimeout(noteT); if (ms) noteT = setTimeout(() => { n.style.opacity = 0; }, ms); };
   const ear = new Orecchio.Ear({
     onCommand: (c) => { heardAt = Date.now(); run(c); },
+    onTalk: () => Wisp.talk(),
+    onNoise: () => Wisp.noise(),
     onText: (t) => { $('heard').textContent = 'Ultima frase sentita: «' + t.slice(-90) + '» alle ' + new Date().toLocaleTimeString('it-IT'); },
     onState: (st, d) => {
       // avvisi sullo schermo solo all'avvio: durante la scena non deve comparire nessuna scritta
@@ -3231,7 +3385,7 @@ class Component extends DCLogic {
         if (r[0]) $('heard').textContent = 'Ultima frase sentita: «' + r[0].transcript.slice(-90) + '» alle ' + new Date().toLocaleTimeString('it-IT');
         // la prima versione della frase in cui si riconosce un comando
         for (let j = 0; j < r.length; j++) {
-          if (!VoiceMatch.commands(r[j].transcript).length) continue;
+          if (!VoiceMatch.commands(r[j].transcript).length) { if (j === 0) for (let q = 0; q < 4; q++) Wisp.talk(); continue; }
           for (const cmd of follow.push(i, r[j].transcript)) run(cmd);
           break;
         }

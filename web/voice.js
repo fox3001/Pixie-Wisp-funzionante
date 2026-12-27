@@ -17,7 +17,6 @@
     finite: ['finite', 'finiti', 'finitè', 'fenite', 'phinite', 'finnite', 'finitte', 'finitey', 'finitee', 'finit', 'feenite', 'finaite'],
     ciao: ['ciao', 'ciau', 'chao', 'tchao', 'cia', 'ciaoo', 'siao', 'ziao', 'ciauu', 'ciaoh', 'ciaone', 'sau', 'chiau', 'yao'],
     incendio: ['incendio', 'incendi', 'incendia', 'insendio', 'encendio', 'incendios', 'inchendio', 'insendjo', 'incendiu', 'incenzio', 'ingendio'],
-    accio: ['accio', 'acio', 'ascio', 'asio', 'acchio', 'achio', 'atcio', 'axio', 'hacio', 'akkio', 'acciu', 'accioh', 'aciu', 'atchio', 'aschio', 'ahcio', 'haccio'],
     gelatina: ['locomotor', 'locomoto', 'locomotore', 'lokomotor', 'locomotar', 'locomotur', 'wibbly', 'wibly', 'uibli', 'wibli', 'vibli', 'uibbli', 'wiblì', 'uiblì',
       'epoximise', 'epoxymise', 'epoximize', 'epoxymize', 'epossimise', 'eposimise', 'epossimais', 'epoximais', 'epoksimise', 'epossimize', 'epocsimise', 'epoxsimise', 'epoximaise', 'epossimaiz']
   };
@@ -27,7 +26,6 @@
     finite: /^(f|ph)[ie]+n+[ai]?[ie]*t/,
     ciao: /^[csztyg]i?a[ou]?(ne|h)?$/,
     incendio: /^[ie]n[cstzg]/,
-    accio: /^h?a[cstxzk]+[iy]?[aeiou]?h?$/,
     gelatina: /^(lo[ck]o|[wuvb]i?b+l|[uw]i?bl|e?p+o[xksc])/
   };
   // distanza massima accettata (parola da sola / dentro una frase lunga)
@@ -36,7 +34,6 @@
     finite: (n) => (n <= 5 ? 1 : 2),
     ciao: (n) => (n <= 3 ? 1 : 3),
     incendio: () => 1,
-    accio: (n) => (n >= 4 ? 1 : 0),
     gelatina: (n) => (n <= 5 ? 1 : n <= 8 ? 2 : 3)
   };
   // frasi: si cercano anche spezzate in piu' parole ("echo in sania", "loco motor ubli", "vieni qui")
@@ -129,6 +126,7 @@
     if (EXPECTO.test(joined)) return 'expecto';
     if (n === 1 && /^(exp|esp|ecsp|eksp)e[ck]?t{1,2}o$/.test(joined)) return 'expecto';
     if (DEPULSO.test(joined) && !/^stupef[ae]/.test(joined)) return 'depulso';
+    if (n === 1 && /^(piwo|pivo|piuo|pivò|pívo|piwoo)$/.test(joined)) return 'piwo';
     const sq = squash(joined);
     if (n === 1 && (SQNOT.has(joined) || SQNOT.has(sq))) return null;
     for (const cmd in SQPH) {
@@ -154,7 +152,8 @@
       if (hit) out.push(hit);
       i += used;
     }
-    return out;
+    const real = out.filter((c) => c !== 'piwo');   // «ciao Piwo» e' un ciao, non una chiamata
+    return real.length ? real : out;
   };
   // segue una frase che cresce mentre si parla: ogni comando parte una volta sola
   class Follower {
@@ -174,13 +173,13 @@
   const LIST = [
     ['incendio', 'Incendio', ['Incendio']],
     ['gelatina', 'Gelatina', ['Locomotor Wibbly', 'Epoximise']],
-    ['accio', 'Accio', ['Accio']],
     ['vieni', 'Vieni qui', ['Vieni qui', 'Dai vieni qui']],
     ['crucio', 'Crucio', ['Crucio', 'Echo Insania']],
     ['finite', 'Finite', ['Finite', 'Finite Incantatem']],
     ['ciao', 'Ciao', ['Ciao']],
     ['expecto', 'Expecto Fatuus', ['Expecto Fatuus']],
-    ['depulso', 'Depulso / Stupeficium', ['Depulso', 'Stupeficium']]
+    ['depulso', 'Stupeficium', ['Stupeficium', 'Depulso']],
+    ['piwo', 'Piwo (chiamalo)', ['Piwo']]
   ];
   const api = { checkText: (t) => { const c = commands(t); return c.length ? c[c.length - 1] : null; }, commands: commands, Follower: Follower, LIST: LIST };
   if (typeof module !== 'undefined') module.exports = api; else window.VoiceMatch = api;

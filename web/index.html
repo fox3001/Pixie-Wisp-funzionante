@@ -105,7 +105,7 @@
 
 <div id="menu" role="dialog" aria-label="Menu">
   <div class="top">
-    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 legno 2</span></h1>
+    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 topolino</span></h1>
     <button class="primary" id="back">Torna al wisp</button>
   </div>
   <div class="grid">
@@ -118,6 +118,11 @@
         <span class="label">Creatura nascosta<br><span class="hint">lo schermo resta nero finché non dici «Expecto Fatuus» (tasto 8)</span></span>
         <label class="switch"><input type="checkbox" id="hide-on"><span></span></label>
       </div>
+      <div class="row">
+        <span class="label">Si addormenta dopo<br><span class="hint">minuti senza comandi, voci o rumori. Lo svegliano «Piwo», «Ciao» o un rumore; un incantesimo parte subito</span></span>
+        <div class="seg" id="sleep"><button data-v="0">Mai</button><button data-v="60">1</button><button data-v="120">2</button><button data-v="240">4</button></div>
+      </div>
+      <div class="row"><button id="sleep-now">Fallo dormire adesso</button></div>
       <div class="row"><span class="label">Schermo sempre acceso</span><span class="status" id="st-wake">…</span></div>
       <div class="row"><span class="label">Fluidità</span><span class="status" id="st-fps">…</span></div>
       <div class="row"><span class="label">Schermo intero<br><span class="hint" id="fs-why"></span></span><span class="status" id="st-full">…</span></div>
@@ -129,7 +134,7 @@
     <div class="card">
       <h2>Comandi vocali</h2>
       <table class="cmds" id="cmd-list"></table>
-      <p class="hint">«Finite» ferma qualunque incantesimo in corso (crucio, incendio, gelatina, accio, vieni qui).</p>
+      <p class="hint">«Finite» ferma qualunque incantesimo in corso (crucio, incendio, gelatina, vieni qui) e sveglia Piwo se dorme.</p>
     </div>
 
     <div class="card">
@@ -206,15 +211,15 @@
 </div>
 
 <script src="lament.js"></script>
-<script src="voice.js?v=16"></script>
-<script src="orecchio.js?v=1"></script>
-<script src="engine.js?v=18"></script>
+<script src="voice.js?v=17"></script>
+<script src="orecchio.js?v=2"></script>
+<script src="engine.js?v=19"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
   // comandi: [azione, nome]; tasti che manda l'app Pixie Remote
   const ACTIONS = VoiceMatch.LIST.map((c) => [c[0], c[1]]);
-  const KEYNUM = { crucio: '1', finite: '2', ciao: '3', incendio: '4', gelatina: '5', accio: '6', vieni: '7', expecto: '8', depulso: '9' };
+  const KEYNUM = { crucio: '1', finite: '2', ciao: '3', incendio: '4', gelatina: '5', piwo: '6', vieni: '7', expecto: '8', depulso: '9' };
   const load = (k, d) => { try { const v = localStorage.getItem('pw-' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
   const save = (k, v) => { try { localStorage.setItem('pw-' + k, JSON.stringify(v)); } catch (e) {} };
   const cfg = {
@@ -228,11 +233,12 @@
     zone: load('zone', { on: false, corner: 'tr' }),
     off: load('off', {}),
     trail: load('trail', 2),
+    sleep: load('sleep', 60),
     mrg: load('mrg', 2)
   };
 
   // tasti 1-7 gia' assegnati; "stop" si chiama ora "finite"
-  for (const c in cfg.keys) if (cfg.keys[c].action === 'stop') cfg.keys[c].action = 'finite';
+  for (const c in cfg.keys) { if (cfg.keys[c].action === 'stop') cfg.keys[c].action = 'finite'; if (cfg.keys[c].action === 'accio') cfg.keys[c].action = 'piwo'; }   // il tasto di Accio ora chiama Piwo
   if (load('keysV', 0) < 4) {
     for (const a in KEYNUM) { const code = 'Digit' + KEYNUM[a]; if (!cfg.keys[code]) cfg.keys[code] = { action: a, name: KEYNUM[a] }; }
     save('keys', cfg.keys); save('keysV', 4);
@@ -255,6 +261,10 @@
   const applyTrail = () => { Wisp.setTrail(cfg.trail); document.querySelectorAll('#trail button').forEach((b) => b.classList.toggle('on', +b.dataset.v === cfg.trail)); };
   document.querySelectorAll('#trail button').forEach((b) => { b.onclick = () => { cfg.trail = +b.dataset.v; save('trail', cfg.trail); applyTrail(); }; });
   applyTrail();
+  const applySleep = () => { Wisp.setSleep(cfg.sleep); document.querySelectorAll('#sleep button').forEach((b) => b.classList.toggle('on', +b.dataset.v === cfg.sleep)); };
+  document.querySelectorAll('#sleep button').forEach((b) => { b.onclick = () => { cfg.sleep = +b.dataset.v; save('sleep', cfg.sleep); applySleep(); }; });
+  $('sleep-now').onclick = () => { closeMenu(); Wisp.sleepNow(); };
+  applySleep();
   $('hide-on').checked = !!cfg.hide;
   $('hide-on').onchange = (e) => { cfg.hide = e.target.checked; save('hide', cfg.hide); Wisp.setHidden(cfg.hide); };
   let lastCmd = '', lastAt = 0, finiteAt = 0, pend = null;
@@ -265,6 +275,7 @@
     if (cfg.off[cmd]) return;   // incantesimo disattivato dal menu
     lastCmd = cmd; lastAt = now;
     clearInterval(pend); pend = null;
+    if (cmd === 'piwo') { lastAt = 0; Wisp.command(cmd); return; }
     if (cmd === 'finite') finiteAt = now;
     else if (now - finiteAt < 4000 && Wisp.mode() !== 'normal') {
       // subito dopo «Finite» aspetta che Piwo sia tornato normale, invece di perdere il comando
@@ -481,6 +492,8 @@
   const note = (t, ms) => { const n = $('ear-note'); n.textContent = t; n.style.opacity = 1; clearTimeout(noteT); if (ms) noteT = setTimeout(() => { n.style.opacity = 0; }, ms); };
   const ear = new Orecchio.Ear({
     onCommand: (c) => { heardAt = Date.now(); run(c); },
+    onTalk: () => Wisp.talk(),
+    onNoise: () => Wisp.noise(),
     onText: (t) => { $('heard').textContent = 'Ultima frase sentita: «' + t.slice(-90) + '» alle ' + new Date().toLocaleTimeString('it-IT'); },
     onState: (st, d) => {
       // avvisi sullo schermo solo all'avvio: durante la scena non deve comparire nessuna scritta
@@ -511,7 +524,7 @@
         if (r[0]) $('heard').textContent = 'Ultima frase sentita: «' + r[0].transcript.slice(-90) + '» alle ' + new Date().toLocaleTimeString('it-IT');
         // la prima versione della frase in cui si riconosce un comando
         for (let j = 0; j < r.length; j++) {
-          if (!VoiceMatch.commands(r[j].transcript).length) continue;
+          if (!VoiceMatch.commands(r[j].transcript).length) { if (j === 0) for (let q = 0; q < 4; q++) Wisp.talk(); continue; }
           for (const cmd of follow.push(i, r[j].transcript)) run(cmd);
           break;
         }

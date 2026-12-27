@@ -118,6 +118,7 @@ class Component extends DCLogic {
         happy: { n: [2, 3], f: [1150, 1550], up: 1.25, vol: 0.09, vib: 0.04, br: 0.3, d: [0.05, 0.09] }
       };
       this._say = (mood) => {
+        this._sndAt = performance.now();
         const P = VOICE[mood] || VOICE.happy, rr = Math.random;
         const n = P.n[0] + Math.floor(rr() * (P.n[1] - P.n[0] + 1)), parts = [];
         for (let k = 0; k < n; k++) {
@@ -158,6 +159,7 @@ class Component extends DCLogic {
     } catch (e) {}
   }
   _play(key) {
+    this._sndAt = performance.now();
     try {
       const ac = this._ac;
       if (!ac || !this._bank || !this._bank[key]) return;
@@ -370,15 +372,15 @@ class Component extends DCLogic {
     const newTarget = () => {
       for (let k = 0; k < 12; k++) {
         // alterna davanti e fondo, cosi' la profondita' si vede
-        C.tz = Math.random() < 0.7 ? (C.z < DEPTH * 0.45 ? rnd(DEPTH * 0.6, DEPTH) : rnd(0, DEPTH * 0.25)) : rnd(0, DEPTH);
+        { const q = Math.random(); C.tz = q < 0.68 ? rnd(DEPTH * 0.62, DEPTH) : q < 0.92 ? rnd(DEPTH * 0.32, DEPTH * 0.65) : rnd(DEPTH * 0.08, DEPTH * 0.3); }
         const rg = rangeAt(C.tz, true);
-        C.tx = rnd(rg.x0, Math.max(rg.x0, rg.x1)); C.ty = rnd(rg.y0, Math.max(rg.y0, rg.y1));
+        C.tx = rnd(rg.x0, Math.max(rg.x0, rg.x1)); const yt = Math.min(rg.y1, rg.y0 + R * 0.45); C.ty = rnd(yt, Math.max(yt, rg.y1));   // in alto serve spazio per la fiamma
         if (!inZone(C.tx, C.ty, C.tz)) break;
       }
     };
     const smallTarget = () => {
       for (let k = 0; k < 12; k++) {
-        C.tz = clamp(C.z + rnd(-220, 220), 0, DEPTH);
+        C.tz = clamp(C.z + rnd(-170, 260), DEPTH * 0.2, DEPTH);
         const rg = rangeAt(C.tz, true);
         C.tx = clamp(C.x + rnd(-120, 120), rg.x0, Math.max(rg.x0, rg.x1)); C.ty = clamp(C.y + rnd(-60, 60), rg.y0, Math.max(rg.y0, rg.y1));
         if (!inZone(C.tx, C.ty, C.tz)) break;
@@ -386,33 +388,139 @@ class Component extends DCLogic {
     };
     C.turnT = 0; C.pitchT = 0;
     const Bh = { kind: 'face', t: 0, dur: 1.5, next: 0 };
+    // ---- CARATTERE: come un topolino nella sua gabbietta. Velocita' sempre diverse, corse a scatti con fermate secche,
+    // angoli da annusare, corse in fondo, momenti immobili in allerta; se intorno c'e' silenzio si addormenta.
+    let lastAct = 0, talk = 0, listenAt = -99, noiseAt = -99;
+    self._sleepAfter = self._sleepAfter == null ? 60 : self._sleepAfter;
+    const act = () => { lastAct = time; };
+    const setKind = (k, dur) => { Bh.kind = k; Bh.t = 0; Bh.dur = dur; Bh.ph = 0; Bh.next = 0; Bh.zk = 1; S.squint = 0; S.browT = 0; S.eyeBigT = 1; C.shx = 0; C.shy = 0; };
+    const speed = () => { const q = Math.random(); return q < 0.3 ? rnd(0.5, 1.1) : q < 0.75 ? rnd(1.2, 2.6) : rnd(2.8, 4.4); };
     const pickBehavior = () => {
+      if (self._sleepAfter > 0 && time - lastAct > self._sleepAfter && !self._hidden) { goSleep(); return; }
       const r = Math.random();
-      Bh.t = 0; S.squint = 0; C.shx = 0; C.shy = 0;
-      if (r < 0.30) {
-        // momenti calmi: gironzola piano
-        Bh.kind = 'drift'; Bh.dur = rnd(3, 7); C.sp = rnd(0.18, 0.35); smallTarget();
-      } else if (r < 0.48) {
-        // guarda verso un punto, poi ci va con calma
-        Bh.kind = 'aim'; Bh.dur = rnd(0.5, 1.1); newTarget(); C.sp = rnd(0.45, 1.0);
-      } else if (r < 0.60) {
-        Bh.kind = 'look'; Bh.dur = rnd(1.8, 4); Bh.next = 0;
-      } else if (r < 0.71) {
-        Bh.kind = 'face'; Bh.dur = rnd(1.2, 3); C.tz = rnd(0, 60); // quando ti guarda si avvicina
-      } else if (r < 0.92) {
-        // scatto brevissimo e veloce
-        Bh.kind = 'dash'; Bh.dur = rnd(0.35, 0.8); newTarget(); C.sp = rnd(2.6, 3.6);
-        if (Math.random() < 0.6) say('happy'); // quando scatta fa i suoi versetti
-      } else if (r < 0.96) {
-        // raramente si gira del tutto per guardarsi dietro: per un attimo gli occhi spariscono
-        Bh.kind = 'behind'; Bh.dur = rnd(0.7, 1.4); Bh.dir = Math.random() < 0.5 ? -1 : 1;
-      } else {
-        // (niente piu' urti contro le pareti: nel box col vetro sembravano errori) gironzola piano
-        Bh.kind = 'drift'; Bh.dur = rnd(3, 6); C.sp = rnd(0.18, 0.32); smallTarget();
+      if (r < 0.19) { setKind('drift', rnd(2, 6)); C.sp = rnd(0.15, 0.55); smallTarget(); }
+      else if (r < 0.45) {                                   // corsette a scatti, da una parte all'altra
+        setKind('scurry', 20); Bh.n = 1 + Math.floor(rnd(1, 5)); newTarget(); C.sp = speed();
+        if (Math.random() < 0.25) say('happy');
+      } else if (r < 0.66) toCorner();
+      else if (r < 0.77) { setKind('scurry', 20); Bh.n = 1; newTarget(); C.tz = rnd(DEPTH * 0.88, DEPTH); C.sp = rnd(2.6, 4.4); }   // via, di corsa in fondo
+      else if (r < 0.85) setKind('look', rnd(1.2, 3.5));
+      else if (r < 0.91) setKind('freeze', rnd(0.6, 1.7));   // immobile, in allerta
+      else if (r < 0.95) { setKind('aim', rnd(0.3, 1.1)); newTarget(); C.sp = speed(); }
+      else if (r < 0.98) { setKind('face', rnd(1, 2.4)); C.tz = rnd(DEPTH * 0.12, DEPTH * 0.45); }
+      else { setKind('behind', rnd(0.7, 1.4)); Bh.dir = Math.random() < 0.5 ? -1 : 1; }
+    };
+    const toCorner = () => {
+      setKind('corner', 9); Bh.sx = Math.random() < 0.5 ? -1 : 1; Bh.sy = Math.random() < 0.68 ? 1 : -1;
+      C.tz = rnd(DEPTH * 0.66, DEPTH); C.sp = speed();
+      const rg = rangeAt(C.tz, true); C.tx = Bh.sx < 0 ? rg.x0 + R * 0.2 : rg.x1 - R * 0.2; C.ty = Bh.sy < 0 ? rg.y0 + R * 0.6 : rg.y1; Bh.look = rnd(1.1, 3.6);
+      if (inZone(C.tx, C.ty, C.tz)) { C.tx = Bh.sx < 0 ? rg.x1 : rg.x0; Bh.sx = -Bh.sx; }
+    };
+    // si accuccia in basso e si addormenta
+    const goSleep = () => {
+      setKind('sleep', rnd(45, 110)); C.sp = 0.35; C.tz = clamp(C.z, DEPTH * 0.45, DEPTH * 0.85);
+      const rg = rangeAt(C.tz, true); C.tx = clamp(C.x + rnd(-60, 60), rg.x0, rg.x1); C.ty = rg.y1;
+      if (inZone(C.tx, C.ty, C.tz)) C.tx = VX;
+    };
+    // risveglio: sobbalzo, si stiracchia, si scrolla, sbatte gli occhi e ti guarda. Poi fa quello per cui e' stato svegliato
+    const startWake = (why) => {
+      setKind('wake', why === 'self' ? 2.3 : 1.75); Bh.why = why; S.squint = 1; C.tx = C.x; C.ty = C.y; C.vx = 0;
+      if (why !== 'self') { C.vy = -150; act(); } else lastAct = time - self._sleepAfter + rnd(25, 50);
+    };
+    // «Piwo!»: ovunque sia si gira verso di te e fa un balzetto in avanti
+    const enterCalled = () => {
+      setKind('called', rnd(2.4, 3.1)); act(); talk = 0; C.sp = 1; Bh.tilt = Math.random() < 0.5 ? -1 : 1;
+      C.vx *= 0.2; C.vy *= 0.2; C.tx = VX + (C.x - VX) * 0.45; C.ty = VY + (C.y - VY) * 0.4; C.tz = C.z; Bh.z1 = Math.max(0, Math.min(C.z - DEPTH * 0.34, DEPTH * 0.3));
+    };
+    const calm = () => S.mode === 'normal' && !self._hidden && thr < 0;
+    self._act = () => { act(); talk = 0; };
+    self._call = () => { if (!calm()) return; act(); if (Bh.kind === 'sleep' || Bh.kind === 'wake') { if (Bh.kind === 'sleep') startWake('piwo'); else Bh.why = 'piwo'; } else if (Bh.kind !== 'called') enterCalled(); };
+    // qualcuno sta parlando (un decimo di secondo di parole che non sono comandi)
+    self._talkTick = () => { act(); talk = Math.min(6, talk + 0.1); if (calm() && Bh.kind === 'sleep' && talk > 0.45) startWake('noise'); };
+    // rumore improvviso (non i versi di Piwo)
+    self._noise = () => {
+      if (performance.now() - (self._sndAt || -9999) < 1600) return;
+      act(); if (!calm()) return;
+      if (Bh.kind === 'sleep') { if (Bh.t > 2) startWake('noise'); }
+      else if (time - noiseAt > 7 && /drift|scurry|look|corner/.test(Bh.kind) && Math.random() < 0.5) { noiseAt = time; setKind('freeze', rnd(0.9, 1.8)); Bh.toYou = 1; }
+    };
+    self._sleepNow = () => { if (calm()) goSleep(); };
+    self._life = () => Bh.kind;
+    const LIFE = { scurry: 1, corner: 1, freeze: 1, sleep: 1, wake: 1, called: 1, listen: 1 };
+    const runTo = (dt) => {
+      const dx = C.tx - C.x, dy = C.ty - C.y, d = Math.max(1, Math.hypot(dx, dy)), acc = 650 * C.sp * Math.min(1, d / 110);
+      C.vx += dx / d * acc * dt; C.vy += dy / d * acc * dt;
+      const k = Math.pow(0.2, dt); C.vx *= k; C.vy *= k; Bh.zk = clamp(C.sp * 1.3, 1, 5);
+      C.turnT = clamp(C.vx / 260, -1.1, 1.1); C.pitchT = clamp(C.vy / 300, -0.9, 0.9);
+      return Math.hypot(d, (C.tz - C.z) * 0.5);
+    };
+    const halt = (dt, k) => { const q = Math.pow(k, dt); C.vx *= q; C.vy *= q; };
+    const life = (dt) => {
+      const t = Bh.t, D = Bh.dur;
+      if (Bh.kind === 'scurry') {
+        if (Bh.pause > 0) {
+          Bh.pause -= dt; halt(dt, 0.0008); C.tz = C.z + C.vz * 0.1; C.turnT = Bh.lx; C.pitchT = Bh.ly;
+          if (Bh.pause <= 0) { newTarget(); C.sp = speed(); Bh.leg = 0; }
+        } else {
+          Bh.leg = (Bh.leg || 0) + dt;
+          if (runTo(dt) < 45 || Bh.leg > (Bh.lim || 1.6)) {
+            Bh.n--; Bh.leg = 0; Bh.lim = rnd(0.5, 2.2);
+            if (Bh.n <= 0) { if (Math.random() < 0.5) setKind('freeze', rnd(0.4, 1.2)); else pickBehavior(); }
+            else { Bh.pause = Math.random() < 0.6 ? rnd(0.08, 0.4) : rnd(0.5, 1.4); Bh.lx = rnd(-1, 1); Bh.ly = rnd(-0.5, 0.6); }
+          }
+        }
+        if (t > D) pickBehavior();
+      } else if (Bh.kind === 'corner') {
+        if (Bh.ph === 0) { if (runTo(dt) < 40 || t > 3.5) { Bh.ph = 1; Bh.t1 = 0; } }
+        else {
+          // annusa l'angolo: il muso va dentro, piccoli colpetti nervosi
+          Bh.t1 += dt; halt(dt, 0.01); const u = Bh.t1, sn = n1(u * 1.7 + 5) > 0.45 ? 1 : 0.15;
+          C.turnT = Bh.sx * (1.15 + 0.16 * Math.sin(u * 13) * sn); C.pitchT = Bh.sy * (0.7 + 0.22 * Math.sin(u * 17 + 1) * sn); C.shx = Bh.sx * Math.abs(Math.sin(u * 8.5)) * 5 * sn;
+          if (u > Bh.look) { if (Math.random() < 0.6) { setKind('freeze', rnd(0.35, 0.9)); Bh.toYou = Math.random() < 0.5; } else pickBehavior(); }
+        }
+      } else if (Bh.kind === 'freeze') {
+        halt(dt, 0.0005); C.tz = C.z; S.eyeBigT = 1.1; Bh.next -= dt;
+        if (Bh.toYou) { C.turnT = 0; C.pitchT = 0; } else if (Bh.next <= 0) { C.turnT = rnd(-1, 1); C.pitchT = rnd(-0.4, 0.4); Bh.next = rnd(0.18, 0.7); }
+        if (t > D) { Bh.toYou = 0; pickBehavior(); }
+      } else if (Bh.kind === 'sleep') {
+        const dx = C.tx - C.x, dy = C.ty - C.y; C.vx += dx * 0.9 * dt; C.vy += dy * 0.9 * dt; halt(dt, 0.12); C.turnT = 0; C.pitchT = 0.35 * smoothst(1, 4, t);
+        // palpebre pesanti: si chiudono, si riaprono un attimo, poi cedono
+        const q = t < 1.4 ? 0.62 * smoothst(0, 1.3, t) : t < 2 ? 0.62 - 0.4 * smoothst(1.4, 1.7, t) : 0.22 + 0.78 * smoothst(2, 3.6, t);
+        S.squint = q; S.pulse = 1 + 0.045 * Math.sin((t - 3) * 1.55) * smoothst(3, 5, t);
+        if (t > D) startWake('self');
+      } else if (Bh.kind === 'wake') {
+        const f = Bh.why === 'self' ? 0.75 : 1, u = t * f; halt(dt, 0.05); C.tz = C.z;
+        S.squint = u < 0.18 ? 1 : u < 0.5 ? 1 - 0.75 * smoothst(0.18, 0.5, u) : 0.25 * (1 - smoothst(0.9, 1.2, u));
+        S.str = 0.2 * Math.sin(Math.PI * smoothst(0.05, 0.75, u));                          // si stiracchia
+        C.shx = u > 0.7 && u < 1.2 ? Math.sin(u * 44) * 8 * (1.2 - u) / 0.5 : 0; C.turnT = u > 0.7 && u < 1.2 ? Math.sin(u * 30) * 0.45 : 0; C.pitchT = u < 0.7 ? -0.35 * smoothst(0.1, 0.4, u) : 0;   // si scrolla
+        S.eyeBigT = u > 1.05 ? 1.15 : 1;
+        if (u > 1.22 && !Bh.ph) { Bh.ph = 1; S.blinkT = BL; if (Bh.why !== 'self') say('happy'); }
+        if (t > D) {
+          const w = Bh.why; S.str = 0; setKind('face', 2.2); C.tz = Math.max(DEPTH * 0.2, C.z - 160);
+          if (w === 'ciao') enterCiao(); else if (w === 'piwo') enterCalled(); else if (w === 'self') pickBehavior();
+        }
+      } else if (Bh.kind === 'called') {
+        C.turnT = 0; C.pitchT = t < 0.35 ? -0.25 : 0.06; S.eyeBigT = 1.16;
+        if (t < 0.3) halt(dt, 0.002);                        // si blocca e si gira verso di te
+        else {
+          if (!Bh.ph) { Bh.ph = 1; C.tz = Bh.z1; Bh.zk = 4.5; C.vy -= 90; say('happy'); }   // balzetto in avanti
+          C.vx += (C.tx - C.x) * 9 * dt; C.vy += (C.ty - C.y) * 9 * dt; halt(dt, 0.03);
+        }
+        if (t > 1.3) S.rollT = Bh.tilt * 0.2;
+        if (t > D) pickBehavior();
+      } else if (Bh.kind === 'listen') {
+        // ascolta senza capire: ti guarda e ogni tanto piega la testa, come un cane
+        halt(dt, 0.04); C.vy += Math.sin(time * 1.7) * 9 * dt; C.turnT = 0; C.pitchT = -0.06; S.eyeBigT = 1.06; Bh.next -= dt;
+        if (Bh.next <= 0) {
+          if (Bh.tl) { Bh.tl = 0; Bh.next = rnd(1.1, 3.4); }
+          else { Bh.side = Math.random() < 0.75 ? -(Bh.side || (Math.random() < 0.5 ? 1 : -1)) : (Bh.side || 1); Bh.tl = Bh.side * rnd(0.26, 0.44); Bh.next = rnd(0.9, 2.3); if (Math.random() < 0.5) S.blinkT = BL; }
+        }
+        S.rollT = Bh.tl || 0; S.browT = Bh.tl ? -0.3 : 0;
+        if (t > D || (talk < 0.25 && t > 2.5)) { listenAt = time; pickBehavior(); }
       }
     };
     // dopo uno scatto o un urto torna calmo
-    const calmAfter = () => { Bh.kind = 'drift'; Bh.t = 0; Bh.dur = rnd(2.5, 5); C.sp = rnd(0.18, 0.32); smallTarget(); };
+    const calmAfter = () => { setKind('drift', rnd(1.5, 4)); C.sp = rnd(0.18, 0.5); smallTarget(); };
     const enterOuch = () => { Bh.kind = 'ouch'; Bh.t = 0; Bh.dur = 1.15; S.blinkT = 0; self._play('bonk'); };
 
     // ---- incantesimi buffi: incendio (testa in fiamme), gelatina (si scioglie), accio (spiaccicato sul vetro)
@@ -475,7 +583,7 @@ class Component extends DCLogic {
 
     // ---- reazioni
     const enterCrucio = () => {
-      S.mode = 'crucio'; S.t = 0; C.vx = 0; C.vy = 0; C.turn = 0; C.pitch = 0; S.blinkT = 0;
+      S.mode = 'crucio'; S.t = 0; S.eyeBigT = 1; S.browT = 0; S.squint = 0; C.vx = 0; C.vy = 0; C.turn = 0; C.pitch = 0; S.blinkT = 0;
       self._play('lament');
     };
     const enterCiao = () => {
@@ -588,18 +696,25 @@ class Component extends DCLogic {
           self._play('stop'); endFx();
         }
         else if (S.mode === 'ciao') { S.sparkle = 1; self._play('stop'); }
+        else if (S.mode === 'normal' && Bh.kind === 'sleep') startWake('noise');
         else if (S.mode === 'normal' && Bh.kind !== 'ouch') { calmAfter(); self._play('stop'); } // se non soffre: si calma
       }
-      if (self._ciaoCmd) { self._ciaoCmd = false; if (S.mode === 'normal') enterCiao(); }
+      if (self._ciaoCmd) { self._ciaoCmd = false; if (S.mode === 'normal') { if (Bh.kind === 'sleep' && thr < 0) startWake('ciao'); else { S.eyeBigT = 1; S.squint = 0; C.shx = 0; enterCiao(); } } }
       if (self._crucioCmd) { self._crucioCmd = false; if (S.mode === 'normal') enterCrucio(); }
       if (self._fxCmd) { const k = self._fxCmd; self._fxCmd = null; if (S.mode === 'normal') enterFx(k); }
 
-      S.pulse = 1;
+      S.pulse = 1; S.rollT = 0;
       if (S.mode === 'normal') {
         // comportamento casuale: si guarda in giro, mira e va, guarda te, gironzola
         Bh.t += dt;
         const dx = C.tx - C.x, dy = C.ty - C.y, d = Math.max(1, Math.hypot(dx, dy));
-        if (Bh.kind === 'ouch') {
+        talk = Math.max(0, talk - dt * 0.35);
+        if (talk > 2.1 && time - listenAt > (Bh.rest || 6) && calm() && /drift|scurry|look|corner|freeze|aim|go|dash|face|behind/.test(Bh.kind)) {
+          setKind('listen', rnd(8, 17)); Bh.next = rnd(0.6, 1.8); Bh.tl = 0; Bh.rest = rnd(4, 10); C.tz = clamp(C.z, DEPTH * 0.18, DEPTH * 0.55); Bh.zk = 1.5;
+        }
+        if (self._sleepAfter > 0 && time - lastAct > self._sleepAfter + 14 && calm() && !LIFE[Bh.kind]) goSleep();
+        if (LIFE[Bh.kind]) life(dt);
+        else if (Bh.kind === 'ouch') {
           // ha sbattuto: strizza gli occhi e si scrolla, poi li riapre
           const t = Bh.t, D = Bh.dur, k = Math.max(0, 1 - t / D);
           const damp = Math.pow(0.02, dt); C.vx *= damp; C.vy *= damp; C.vz *= damp;
@@ -644,8 +759,7 @@ class Component extends DCLogic {
         }
         C.x += C.vx * dt; C.y += C.vy * dt;
         // movimento in profondita' verso C.tz, morbido
-        C.vz += clamp((C.tz - C.z) * 2.2, -320, 320) * dt;
-        C.vz *= Math.pow(0.25, dt);
+        { const zk = LIFE[Bh.kind] ? (Bh.zk || 1) : 1; C.vz += clamp((C.tz - C.z) * 2.2 * zk, -320 * zk, 320 * zk) * dt; C.vz *= Math.pow(0.25 / zk, dt); }
         C.z += C.vz * dt;
         const hitWall = box();
         if (Bh.kind === 'bump' && hitWall && hitWall !== 'bottom') enterOuch();
@@ -1023,6 +1137,14 @@ class Component extends DCLogic {
         }
       }
 
+      // sonno: la fiamma si abbassa e si raccoglie; al risveglio (o con un incantesimo) torna su in un attimo
+      {
+        const nap = S.mode === 'normal' && Bh.kind === 'sleep' ? smoothst(1.5, 4.5, Bh.t) : 0;
+        S.nap = (S.nap || 0) + (nap - (S.nap || 0)) * Math.min(1, dt * (nap ? 2 : 9));
+        S.roll = (S.roll || 0) + ((S.mode === 'normal' ? S.rollT : 0) - (S.roll || 0)) * Math.min(1, dt * 7.5);
+        if (S.mode === 'normal' && (S.nap > 0.003 || S.str)) { S.spx = 1 + 0.1 * S.nap - (S.str || 0) * 0.45; S.spy = 1 - 0.15 * S.nap + (S.str || 0); S.napSet = 1; }
+        else if (S.napSet) { S.napSet = 0; S.str = 0; if (S.mode === 'normal' || S.mode === 'ciao' || S.mode === 'crucio') { S.spx = 1; S.spy = 1; } }
+      }
       // testa: turn e pitch
       if (S.mode !== 'normal' && !FX[S.mode]) { C.turnT = 0; C.pitchT = 0; C.shx = 0; C.shy = 0; }
       S.brow += (S.browT - S.brow) * Math.min(1, dt * 9);
@@ -1279,7 +1401,7 @@ class Component extends DCLogic {
         // fiamma "viva": centinaia di piccole fiammelle che nascono dal corpo, salgono, si torcono e svaniscono
         ctx.globalCompositeOperation = 'screen';
         if (S.alpha > 0.05) {
-          fireAcc += dts * 460 * QL[ql][2] * (1 + S.tint) * (1 - 0.75 * clamp(S.melt || 0, 0, 1)); // piu' fiammelle, in proporzione alla creatura ingrandita
+          fireAcc += dts * 460 * QL[ql][2] * (1 - 0.3 * (S.nap || 0)) * (1 + S.tint) * (1 - 0.75 * clamp(S.melt || 0, 0, 1)); // piu' fiammelle, in proporzione alla creatura ingrandita
           while (fireAcc >= 1) {
             fireAcc -= 1;
             const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * RB * 0.75;
@@ -1291,7 +1413,7 @@ class Component extends DCLogic {
         let n = 0;
         for (const p of fire) {
           p.age += dts; if (p.age >= p.life) continue;
-          p.vy -= 260 * dts * (1 + 0.4 * S.tint);
+          p.vy -= 260 * dts * (1 + 0.4 * S.tint) * (1 - 0.72 * (S.nap || 0));
           p.vx += (n1(p.seed + time * 3 + p.y * 0.01) - 0.5) * 240 * dts;
           p.vx *= Math.pow(0.3, dts);
           if (S.stir > 0.01) {
@@ -1325,7 +1447,7 @@ class Component extends DCLogic {
         fire.length = n;
         // fumo di luce: pochi sbuffi grandi e tenui che salgono, si allargano e svaniscono
         if (S.alpha > 0.05 && S.mode !== 'gelatina' && !(S.fire > 0.1)) {
-          smokeAcc += dts * 13;
+          smokeAcc += dts * (13 - 8 * (S.nap || 0));
           while (smokeAcc >= 1) {
             smokeAcc -= 1;
             wisps.push({ x: C.x + (Math.random() - 0.5) * RB * 0.9, y: C.y - RB * rnd(0.3, 0.75), z: C.z, vx: -C.vx * 0.12 + rnd(-16, 16), vy: -rnd(55, 105), age: 0, life: rnd(1.3, 2.3), r: RB * rnd(0.3, 0.5), seed: Math.random() * 100 });
@@ -1683,11 +1805,12 @@ class Component extends DCLogic {
           ctx.rotate(an); ctx.scale(1 + st * 0.35, 1 / (1 + st * 0.35)); ctx.rotate(-an);
         }
         ctx.translate(-C.x, -C.y);
+        if (Math.abs(S.roll || 0) > 0.002) { ctx.translate(C.x, C.y + R * 0.25); ctx.rotate(S.roll); ctx.translate(-C.x, -C.y - R * 0.25); }
         if (S.spx !== 1 || S.spy !== 1) { ctx.translate(C.x, C.y); ctx.scale(S.spx, S.spy); ctx.translate(-C.x, -C.y); }
       } else { JL.sx = 1; JL.vx = 0; JL.sy = 1; JL.vy = 0; }
       ctx.globalCompositeOperation = 'lighter';
 
-      const A = S.alpha * (S.gfade == null ? 1 : S.gfade) * (1 - 0.45 * (C.z / DEPTH)), tint = S.tint; // da lontano un po' piu' tenue
+      const A = S.alpha * (S.gfade == null ? 1 : S.gfade) * (1 - 0.4 * (C.z / DEPTH)) * (1 - 0.28 * (S.nap || 0)), tint = S.tint; // da lontano un po' piu' tenue
       // tipo di corpo: strati (attuale) | plasma | scintille | candela
       const CORPO = (self.props && self.props.corpo) || 'scintille';
       if (bodyVisible() && A > 0.005 && spine.length) {
@@ -2289,6 +2412,11 @@ class Component extends DCLogic {
     // angolo coperto: { on, corner: 'tr'|'tl'|'br'|'bl', w, h (dp), show }
     setZone(z) { wisp._zone = z; },
     setTrail(n) { wisp._trail = n; },
+    setSleep(sec) { wisp._sleepAfter = sec; },
+    sleepNow() { if (wisp._sleepNow) wisp._sleepNow(); },
+    talk() { if (wisp._talkTick) wisp._talkTick(); },
+    noise() { if (wisp._noise) wisp._noise(); },
+    life() { return wisp._life ? wisp._life() : null; },
     setHidden(on) { if (wisp._setHidden) wisp._setHidden(on); else wisp._hidden = !!on; },
     // comandi: crucio, finite (stop), ciao, incendio, gelatina, accio, vieni
     command(cmd) {
@@ -2296,6 +2424,9 @@ class Component extends DCLogic {
       // solo le magie (non ciao / vieni qui); se un incantesimo e' gia' in corso parte solo con finite
       if (cmd === 'expecto') { if (wisp._appear) wisp._appear(); return; }
       if (wisp._hidden) return;   // nascosta: ascolta solo Expecto Fatuus
+      if (cmd === 'piwo') { if (wisp._call) wisp._call(); return; }
+      if (cmd === 'accio') return;   // tolto: con il riflesso sul vetro non rendeva
+      if (wisp._act) wisp._act();
       const idle = wisp._S && wisp._S.mode === 'normal';
       if (cmd === 'depulso' || cmd === 'stupeficium') { if (idle && wisp._throw) { wisp._spell('depulso'); wisp._throw(); } return; }
       if (wisp._spell && (cmd === 'finite' || cmd === 'stop' || (idle && (cmd === 'crucio' || cmd === 'incendio' || cmd === 'gelatina' || cmd === 'accio')))) wisp._spell(cmd === 'stop' ? 'finite' : cmd);

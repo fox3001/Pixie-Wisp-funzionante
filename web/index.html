@@ -276,6 +276,12 @@
   let filmMode = false;
   const film = () => {
     filmMode = !filmMode;
+    if (filmMode) {
+      try {
+        if (document.exitFullscreen) document.exitFullscreen();
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      } catch (_) {}
+    }
     document.documentElement.classList.toggle('film-mode', filmMode);
     document.documentElement.classList.toggle('immersive-mode', filmMode);
     $('film-btn').textContent = filmMode ? 'Esci dalla modalità film' : 'Modalità film';
@@ -294,7 +300,6 @@
     }
   };
   $('go').onclick = () => {
-    goFull();
     Wisp.unlockAudio();
     $('start').remove();
     focusKeyCapture();
@@ -308,7 +313,7 @@
   const openMenu = () => { menu.classList.add('open'); status(); renderMap(); };
   const closeMenu = () => { menu.classList.remove('open'); stopLearn(); focusKeyCapture(); };
   let tapT = 0, tapX = 0, tapY = 0;
-  $('cv').addEventListener('click', () => goFull());
+  $('cv').addEventListener('click', () => { if (!filmMode) goFull(); });
   $('cv').addEventListener('pointerdown', (e) => {
     Wisp.unlockAudio();
     focusKeyCapture();

@@ -90,13 +90,17 @@
 
 <div id="menu" role="dialog" aria-label="Menu">
   <div class="top">
-    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 26/12 fiamma dritta</span></h1>
+    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 26/12 expecto fumo</span></h1>
     <button class="primary" id="back">Torna al wisp</button>
   </div>
   <div class="grid">
     <div class="card">
       <h2>Prova le reazioni</h2>
       <div class="row" id="cmd-buttons"></div>
+      <div class="row">
+        <span class="label">Creatura nascosta<br><span class="hint">lo schermo resta nero finché non dici «Expecto Fatuus» (tasto 8)</span></span>
+        <label class="switch"><input type="checkbox" id="hide-on"><span></span></label>
+      </div>
       <div class="row"><span class="label">Schermo sempre acceso</span><span class="status" id="st-wake">…</span></div>
       <div class="row"><span class="label">Schermo intero<br><span class="hint" id="fs-why"></span></span><span class="status" id="st-full">…</span></div>
       <div class="row"><button id="full-btn">Vai a schermo intero</button></div>
@@ -113,7 +117,7 @@
     <div class="card">
       <h2>Telecomando Bluetooth</h2>
       <div class="row">
-        <span class="label">Usa un telecomando<br><span class="hint">una tastiera Bluetooth o un telefono Android con l'app Pixie Remote (tasti da 1 a 7 già assegnati). Si collega da Impostazioni → Bluetooth</span></span>
+        <span class="label">Usa un telecomando<br><span class="hint">una tastiera Bluetooth o un telefono Android con l'app Pixie Remote (tasti da 1 a 8 già assegnati). Si collega da Impostazioni → Bluetooth</span></span>
         <label class="switch"><input type="checkbox" id="remote-on"><span></span></label>
       </div>
       <div id="remote-box">
@@ -164,14 +168,14 @@
 </div>
 
 <script src="lament.js"></script>
-<script src="voice.js"></script>
-<script src="engine.js?v=2"></script>
+<script src="voice.js?v=5"></script>
+<script src="engine.js?v=6"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
   // comandi: [azione, nome]; tasti che manda l'app Pixie Remote
   const ACTIONS = VoiceMatch.LIST.map((c) => [c[0], c[1]]);
-  const KEYNUM = { crucio: '1', finite: '2', ciao: '3', incendio: '4', gelatina: '5', accio: '6', vieni: '7' };
+  const KEYNUM = { crucio: '1', finite: '2', ciao: '3', incendio: '4', gelatina: '5', accio: '6', vieni: '7', expecto: '8' };
   const load = (k, d) => { try { const v = localStorage.getItem('pw-' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
   const save = (k, v) => { try { localStorage.setItem('pw-' + k, JSON.stringify(v)); } catch (e) {} };
   const cfg = {
@@ -179,15 +183,16 @@
     // tasto -> { action, name }. 1, 2, 3 gia' assegnati: sono i tasti che manda l'app Pixie Remote
     keys: load('keys', {}),
     voice: load('voice', false),       // voce: spenta di base in Safari
+    hide: load('hide', false),
     zone: load('zone', { on: false, corner: 'tr' }),
     mrg: load('mrg', 2)
   };
 
   // tasti 1-7 gia' assegnati; "stop" si chiama ora "finite"
   for (const c in cfg.keys) if (cfg.keys[c].action === 'stop') cfg.keys[c].action = 'finite';
-  if (load('keysV', 0) < 2) {
+  if (load('keysV', 0) < 3) {
     for (const a in KEYNUM) { const code = 'Digit' + KEYNUM[a]; if (!cfg.keys[code]) cfg.keys[code] = { action: a, name: KEYNUM[a] }; }
-    save('keys', cfg.keys); save('keysV', 2);
+    save('keys', cfg.keys); save('keysV', 3);
   }
 
   // ---- margine dai bordi: [sopra, sotto, lati] in px
@@ -203,6 +208,9 @@
   // ---- creatura
   Wisp.config({ grandezza: 1.37 });   // creatura piu' grande (era 5/3, poi -0,3)
   Wisp.start($('cv'));
+  Wisp.setHidden(cfg.hide);
+  $('hide-on').checked = !!cfg.hide;
+  $('hide-on').onchange = (e) => { cfg.hide = e.target.checked; save('hide', cfg.hide); Wisp.setHidden(cfg.hide); };
   let lastCmd = '', lastAt = 0;
   const run = (cmd) => {
     const now = Date.now();

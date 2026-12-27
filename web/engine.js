@@ -371,10 +371,12 @@ class Component extends DCLogic {
       if (kind === 'gelatina') { S.purpT = 1; S.gflash = 1; self._play('zap'); }
       Object.assign(S, { zg: null, gfloor: null, gfade: 1, cut: 0, mode: kind, t: 0, sayIn: 0.4, bx: C.x, by: C.y, bz: C.z, f1: 0, f2: 0, f3: 0, f4: 0, runT: 0, squint: 0, blinkT: 0, smile: false, tsx: 1, tsy: 1, tgt: null, stir: 0, ang: 0 });
       C.shx = 0; C.shy = 0; Bh.kind = 'face'; Bh.t = 0;
+      C.vx = 0; C.vy = 0; C.vz = 0;   // niente velocita' congelata: evita lo scatto alla fine
     };
     const endFx = () => {
       Object.assign(S, { gfade: 1, gfloor: null, mode: 'normal', t: 0, browT: 0, eyeBigT: 1, squint: 0, melt: 0, mv: 0, eyeDy: 0, spx: 1, spy: 1, vsx: 0, vsy: 0, fire: 0, purpT: 0 });
       C.shx = 0; C.shy = 0; C.pitchT = 0; C.turnT = 0; drips = [];
+      C.vx = 0; C.vy = 0; C.vz = 0; C.tx = C.x; C.ty = C.y; C.tz = C.z;
       calmAfter();
     };
 
@@ -1306,6 +1308,110 @@ class Component extends DCLogic {
       ctx.globalCompositeOperation = 'lighter';
     };
 
+    // ---- COLPO DI MAGIA: flash bianco + scintille sempre diverse
+    let mfl = 0, msp = [], mq = [], mlast = 0, mdiv = null;
+    const MR = (a, b) => a + Math.random() * (b - a);
+    self._spell = () => {
+      const now = performance.now(); if (mlast && now - mlast < 1000) return; mlast = now;
+      mfl = 1; mq = []; self._spells = (self._spells || 0) + 1;
+      const waves = Math.floor(MR(1, 5));
+      for (let w = 0; w < waves; w++) {
+        const type = Math.floor(MR(0, 5)), dir = MR(0, 7), wide = Math.random() < 0.5 ? MR(0.5, 1.8) : 6.28;
+        const n = Math.floor(MR(8, 48)), spd = MR(0.4, 5), tw = MR(-0.09, 0.09);
+        const hue = [50, 190, 45, 280, 0][Math.floor(MR(0, 5))], sat = Math.random() < 0.4 ? 0 : 100;
+        mq.push({ wait: w * MR(0.09, 0.32), go() {
+          for (let i = 0; i < n; i++) msp.push({ type: type, a: dir + MR(-wide / 2, wide / 2), r: MR(0.5, type === 3 ? 2.6 : 1.5),
+            v: type === 3 ? MR(0, 0.006) : spd * MR(0.006, 0.028), tw: type === 2 ? tw * MR(0.5, 1.5) : 0,
+            s: MR(0.06, type === 1 ? 0.5 : 0.24), l: 1, dec: MR(0.012, 0.045), wait: type === 3 ? MR(0, 0.5) : 0,
+            c: 'hsla(' + (hue + MR(-15, 15)) + ',' + sat + '%,' + MR(68, 92) + '%,' });
+        } });
+      }
+    };
+    // ---- EXPECTO FATUUS: creatura nascosta che poi esce piano piano dal terreno
+    const WAIT = 2.5, RISE = 6, APP = WAIT + RISE + 0.5;   // prima le stelline, poi la salita
+    let apT = -1, buf = null;
+    self._setHidden = (on) => { self._hidden = !!on; apT = -1; };
+    self._appear = () => { if (!self._hidden || apT >= 0) return false; apT = 0; mfl = 1; msp = []; mq = []; return true; };
+    const emerge = (dt) => {
+      if (!self._hidden) return;
+      // tenuta ferma al centro finche' e' nascosta o sta uscendo
+      C.x = C.tx = VX; C.y = C.ty = VY; C.z = C.tz = 150; C.vx = C.vy = C.vz = 0; C.turnT = 0; C.pitchT = 0; Bh.kind = 'face'; Bh.t = 0;
+      const W = cv.width, H = cv.height;
+      if (apT < 0) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.restore(); return; }
+      apT += dt;
+      const sm = (v) => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
+      const lit = sm(apT / 3), u = sm((apT - WAIT) / RISE), loose = 1 - u;
+      const U = R * scaleAt(C.z) * view.s, X = view.ox + VX * view.s, Y = view.oy + VY * view.s;
+      const floor = Math.min(H * 0.92, Y + 1.7 * U), stretch = 1 + 0.55 * loose, thin = 1 - 0.45 * loose;
+      const off = loose * (floor - Y + 4 * U * stretch);
+      if (!buf) buf = document.createElement('canvas');
+      if (buf.width !== W || buf.height !== H) { buf.width = W; buf.height = H; }
+      const b = buf.getContext('2d'); b.clearRect(0, 0, W, H); b.drawImage(cv, 0, 0);
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+      if (u >= 1) ctx.drawImage(buf, 0, 0);
+      else if (apT > WAIT) {
+        // sale a fettine orizzontali: stretto, allungato e ondeggiante come fumo di luce
+        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, floor); ctx.clip();
+        ctx.globalAlpha = Math.min(1, 0.25 + u * 1.5);
+        const st = Math.max(3, Math.round(U * 0.09)), half = Math.round(3.5 * U);
+        for (let r = Math.max(0, Math.round(Y - 4.5 * U)); r < Math.min(H, Y + 3 * U); r += st) {
+          const q = (r - Y) / U;
+          const wx = (Math.sin(q * 1.8 - apT * 5) * 0.6 + Math.sin(q * 4.4 + apT * 7) * 0.22) * U * loose;
+          const pinch = thin * (1 + 0.25 * loose * Math.sin(q * 2.8 - apT * 6));
+          ctx.drawImage(buf, X - half, r, 2 * half, st, X - half * pinch + wx, Y + off + (r - Y) * stretch, 2 * half * pinch, st * stretch + 0.6);
+        }
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+      // luce sul terreno
+      const glow = lit * (1 - sm((apT - 7) / 2));
+      ctx.globalCompositeOperation = 'lighter'; ctx.translate(X, floor); ctx.scale(1, 0.18);
+      const rg = ctx.createRadialGradient(0, 0, 0, 0, 0, U * 2.2);
+      rg.addColorStop(0, 'rgba(160,240,255,' + 0.8 * glow + ')'); rg.addColorStop(1, 'rgba(0,120,255,0)');
+      ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(0, 0, U * 2.2, 0, 7); ctx.fill();
+      ctx.restore();
+      // stelline per tutta l'apparizione: all'inizio invisibili, poi sempre piu' luminose
+      for (let i = 0; i < 3; i++) {
+        if (Math.random() > 0.8) continue;
+        const ground = apT < WAIT + 0.3 || Math.random() < 0.6;
+        const px = MR(-1.8, 1.8), py = ground ? (floor - Y) / U + MR(-0.25, 0.1) : MR(Math.min(1.4, off / U - 2), (floor - Y) / U);
+        msp.push({ type: Math.random() < 0.75 ? 0 : 3, a: Math.atan2(py, px), r: Math.hypot(px, py), v: MR(0, 0.008), tw: 0,
+          s: MR(0.1, 0.3), l: 1, amp: lit, dec: MR(0.012, 0.03), wait: 0, c: 'hsla(' + MR(40, 200) + ',100%,' + MR(70, 92) + '%,' });
+      }
+      if (apT >= APP) { self._hidden = false; apT = -1; pickBehavior(); }
+    };
+    self._fxDraw = (dt) => {
+      emerge(dt);
+      if (!mdiv && document.body) {
+        mdiv = document.createElement('div');
+        mdiv.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;background:#fff;opacity:0;pointer-events:none;z-index:1';
+        document.body.appendChild(mdiv);
+      }
+      const f = dt * 60;
+      mq = mq.filter((w) => { w.wait -= dt; if (w.wait <= 0) { w.go(); return false; } return true; });
+      msp = msp.filter((p) => p.l > 0);
+      const k = scaleAt(C.z), X0 = view.ox + (VX + (C.x - VX) * k) * view.s, Y0 = view.oy + (VY + (C.y - VY) * k) * view.s, U = R * k * view.s;
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1; ctx.lineCap = 'round';
+      for (const p of msp) {
+        if (p.wait > 0) { p.wait -= dt; continue; }
+        p.l -= p.dec * f; if (p.l <= 0) continue; p.r += p.v * f; p.a += p.tw * f;
+        const al = p.amp == null ? p.l : p.amp * Math.sin(Math.PI * (1 - p.l));
+        const cs = Math.cos(p.a), sn = Math.sin(p.a), X = X0 + cs * p.r * U, Y = Y0 + sn * p.r * U, z = p.s * (p.amp == null ? p.l : 0.4 + 0.6 * al) * U;
+        ctx.strokeStyle = ctx.fillStyle = p.c + al + ')'; ctx.lineWidth = Math.max(1.5, U * 0.025);
+        ctx.beginPath();
+        if (p.type === 0) { ctx.moveTo(X - z, Y); ctx.lineTo(X + z, Y); ctx.moveTo(X, Y - z); ctx.lineTo(X, Y + z); ctx.stroke(); }
+        else if (p.type === 1) { ctx.moveTo(X, Y); ctx.lineTo(X + cs * z, Y + sn * z); ctx.stroke(); }
+        else if (p.type === 4) { ctx.moveTo(X, Y); for (let j = 1; j < 4; j++) ctx.lineTo(X + cs * z * j * 0.6 + MR(-0.06, 0.06) * U, Y + sn * z * j * 0.6 + MR(-0.06, 0.06) * U); ctx.stroke(); }
+        else { ctx.arc(X, Y, Math.max(1.5, z * 0.3), 0, 7); ctx.fill(); }
+        ctx.globalAlpha = 0.3 * al; ctx.beginPath(); ctx.arc(X, Y, Math.max(2, z * 0.6), 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+      }
+      if (mfl > 0.01) { ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = 'rgba(255,255,255,' + mfl + ')'; ctx.fillRect(0, 0, cv.width, cv.height); }
+      ctx.restore();
+      if (mdiv) mdiv.style.opacity = mfl > 0.01 ? mfl : 0;
+      mfl *= Math.pow(0.86, f);
+    };
+
     // ---- draw(): disegno
     const draw = () => {
       const dpr = Math.min(1.5, window.devicePixelRatio || 1); // 1.5: fluido anche sui telefoni
@@ -1936,6 +2042,7 @@ class Component extends DCLogic {
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
       step(dt);
       draw();
+      self._fxDraw(dt);
     };
     this._raf = requestAnimationFrame(loop);
   }
@@ -1952,9 +2059,15 @@ class Component extends DCLogic {
     unlockAudio() { wisp._audio(); },
     // angolo coperto: { on, corner: 'tr'|'tl'|'br'|'bl', w, h (dp), show }
     setZone(z) { wisp._zone = z; },
+    setHidden(on) { if (wisp._setHidden) wisp._setHidden(on); else wisp._hidden = !!on; },
     // comandi: crucio, finite (stop), ciao, incendio, gelatina, accio, vieni
     command(cmd) {
       wisp._audio();
+      // solo le magie (non ciao / vieni qui); se un incantesimo e' gia' in corso parte solo con finite
+      if (cmd === 'expecto') { if (wisp._appear) wisp._appear(); return; }
+      if (wisp._hidden) return;   // nascosta: ascolta solo Expecto Fatuus
+      const idle = wisp._S && wisp._S.mode === 'normal';
+      if (wisp._spell && (cmd === 'finite' || cmd === 'stop' || (idle && (cmd === 'crucio' || cmd === 'incendio' || cmd === 'gelatina' || cmd === 'accio')))) wisp._spell();
       if (cmd === 'crucio') wisp._crucioCmd = true;
       else if (cmd === 'finite' || cmd === 'stop') wisp._stopCmd = true;
       else if (cmd === 'ciao') wisp._ciaoCmd = true;

@@ -45,6 +45,9 @@
   #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #000; z-index: 5; }
   #start button { font-size: 20px; padding: 0 34px; min-height: 60px; border-radius: 30px; }
 
+  #ear-note { position: fixed; left: 0; right: 0; bottom: 34px; text-align: center; font-size: 17px; color: var(--dim); z-index: 6; pointer-events: none; transition: opacity .8s; }
+  #level { flex: 1; min-width: 120px; height: 12px; border-radius: 6px; background: rgba(255,255,255,0.1); overflow: hidden; }
+  #level i { display: block; height: 100%; width: 0; background: var(--ok); }
   #menu { position: fixed; inset: 0; background: var(--panel); display: none; overflow-y: auto; -webkit-overflow-scrolling: touch;
           padding: max(16px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 24px max(20px, env(safe-area-inset-left));
           box-sizing: border-box; z-index: 3; }
@@ -98,10 +101,11 @@
 <div id="key-plain" tabindex="-1" aria-hidden="true"></div>
 
 <div id="start"><button class="primary" id="go">Tocca per iniziare</button></div>
+<div id="ear-note" aria-live="polite"></div>
 
 <div id="menu" role="dialog" aria-label="Menu">
   <div class="top">
-    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 spettacolo</span></h1>
+    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 orecchio</span></h1>
     <button class="primary" id="back">Torna al wisp</button>
   </div>
   <div class="grid">
@@ -146,17 +150,19 @@
     </div>
 
     <div class="card">
-      <h2>Microfono (sperimentale)</h2>
+      <h2>Microfono</h2>
       <div class="row">
-        <span class="label">Ascolta i comandi vocali<br><span class="hint">in Safari l'ascolto può fermarsi da solo e con una cassa Bluetooth l'audio può finire sull'altoparlante dell'iPad. Acceso, compare il pallino arancione.</span></span>
+        <span class="label">Ascolta i comandi vocali<br><span class="hint">parte da solo dopo «Tocca per iniziare» e resta acceso per tutta la scena. Acceso, compare il pallino arancione.</span></span>
         <label class="switch"><input type="checkbox" id="voice-on"><span></span></label>
       </div>
       <div class="row"><span class="label">Microfono</span><span class="status" id="st-mic">Spento</span></div>
       <p class="hint" id="mic-note" style="display:none">Hai aperto Piwo dall'icona sulla Home: qui l'iPad può non concedere l'ascolto della voce. Se il microfono non parte, usa il telecomando oppure apri la pagina in Chrome.</p>
+      <div class="row"><span class="label">Volume che arriva</span><div id="level"><i></i></div></div>
+      <p class="hint" id="ear-info"></p>
       <p class="hint" id="heard">Ultima frase sentita: nessuna</p>
       <div class="row">
-        <span class="label">Modo di ascolto<br><span class="hint">se l'ascolto si blocca, prova l'altro</span></span>
-        <div class="seg" id="vmode"><button data-v="c">Continuo</button><button data-v="f">A frasi</button></div>
+        <span class="label">Modo di ascolto<br><span class="hint">«Orecchio di Piwo» non scade mai e non usa Internet: è quello giusto per lo spettacolo</span></span>
+        <div class="seg" id="vmode"><button data-v="p">Orecchio di Piwo</button><button data-v="c">iPad</button><button data-v="f">iPad a frasi</button></div>
       </div>
       <div class="row"><button id="mic-restart">Riavvia il microfono</button></div>
       <div class="row"><span class="label">Suoni</span><span class="status" id="st-audio">…</span><button class="small" id="snd-test">Prova suono</button></div>
@@ -183,7 +189,7 @@
       <h2>Prima di chiudere il box</h2>
       <ol class="hint">
         <li>Al primo tocco la pagina va a <b>schermo intero</b>: spariscono la barra di Safari e l'ora/batteria. Se ricompaiono, basta un tocco sullo schermo.</li>
-        <li>Il pallino arancione compare solo con il microfono acceso: per il box usa il telecomando e lascia spento «Microfono».</li>
+        <li>Con il microfono acceso compare il pallino arancione: se dà fastidio usa «Copri l'angolo del pallino».</li>
         <li>Impostazioni → Batteria → <b>Risparmio energetico</b>: spento, altrimenti l'animazione va a scatti.</li>
         <li>Collega la cassa Bluetooth e alza il volume.</li>
         <li>Centro di Controllo: <b>Non disturbare</b> acceso e <b>blocco rotazione</b> in orizzontale.</li>
@@ -201,6 +207,7 @@
 
 <script src="lament.js"></script>
 <script src="voice.js?v=16"></script>
+<script src="orecchio.js?v=1"></script>
 <script src="engine.js?v=16"></script>
 <script>
 (function () {
@@ -213,10 +220,10 @@
   const cfg = {
     remote: load('remote', true),      // telecomando: acceso (dall'icona sulla Home le impostazioni ripartono da zero)
     keybox: load('keybox', true),      // casella di testo invisibile per ricevere i tasti
-    vmode: load('vmode', 'c'),         // ascolto: 'c' continuo, 'f' a frasi
+    vmode: load('ascolto', 'p'),       // 'p' orecchio di Piwo (sempre attivo), 'c' / 'f' ascolto dell'iPad
     // tasto -> { action, name }. 1, 2, 3 gia' assegnati: sono i tasti che manda l'app Pixie Remote
     keys: load('keys', {}),
-    voice: load('voice', false),       // voce: spenta di base in Safari
+    voice: load('voce2', true),        // ascolto: sempre acceso
     hide: load('hide', false),
     zone: load('zone', { on: false, corner: 'tr' }),
     off: load('off', {}),
@@ -291,7 +298,7 @@
     else if (Wisp.audioState() !== 'running') Wisp.unlockAudio();
   };
   // un tocco sullo schermo riprova subito il microfono se e' fermo
-  window.addEventListener('touchend', () => { if (started && cfg.voice && !rec) { fails = 0; later(150); } }, true);
+  window.addEventListener('touchend', () => { if (started && cfg.voice && !rec && !own()) { fails = 0; later(150); } }, true);
   for (const n of ['touchend', 'click', 'keydown']) window.addEventListener(n, wakeAudio, true);
   let started = false;
 
@@ -465,10 +472,29 @@
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   // Regola d'oro: mai interrompere l'ascolto di forza (abort) mentre funziona. Su alcuni iPadOS, dopo
   // un'interruzione forzata, il microfono resta "sordo". Si aspetta che la sessione finisca da sola e se ne apre un'altra.
-  let rec = null, micState = 'off', restartT = null, aliveAt = 0, startAt = 0, fails = 0, quiet = 75000, stopping = 0;
+  let heardAt = 0, rec = null, micState = 'off', restartT = null, aliveAt = 0, startAt = 0, fails = 0, quiet = 75000, stopping = 0;
   const later = (ms) => { clearTimeout(restartT); restartT = setTimeout(startVoice, ms); };
+  const own = () => cfg.vmode === 'p' && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.WebAssembly);
+  let noteT = null, noteDone = false;
+  const note = (t, ms) => { const n = $('ear-note'); n.textContent = t; n.style.opacity = 1; clearTimeout(noteT); if (ms) noteT = setTimeout(() => { n.style.opacity = 0; }, ms); };
+  const ear = new Orecchio.Ear({
+    onCommand: (c) => { heardAt = Date.now(); run(c); },
+    onText: (t) => { $('heard').textContent = 'Ultima frase sentita: «' + t.slice(-90) + '» alle ' + new Date().toLocaleTimeString('it-IT'); },
+    onState: (st, d) => {
+      // avvisi sullo schermo solo all'avvio: durante la scena non deve comparire nessuna scritta
+      if (!noteDone && cfg.voice && own()) {
+        if (st === 'carico') note('Preparo l\'orecchio di Piwo… (la prima volta può volerci un minuto)');
+        else if (st === 'pronto') note('Orecchio pronto', 4000);
+        else if (st === 'ascolto') { noteDone = true; note('Piwo ti ascolta', 4000); }
+        else if (st === 'negato') note('Microfono non permesso: tocca «Consenti»', 15000);
+        else if (st === 'errore') note('Orecchio non ancora pronto, riprovo… (' + d + ')', 15000);
+      }
+      micState = { ascolto: 'on', carico: 'load', pronto: 'load', negato: 'denied', errore: 'off', spento: 'off' }[st] || 'off'; status();
+    }
+  });
   const startVoice = () => {
     clearTimeout(restartT);
+    if (cfg.voice && own()) { audioMode(); ear.start(); return; }
     if (!SR) { micState = 'none'; status(); return; }
     if (rec || !cfg.voice || document.visibilityState !== 'visible') return;
     audioMode();
@@ -508,10 +534,12 @@
     status();
   };
   // spegnimento voluto dall'interruttore
-  const stopVoice = () => { clearTimeout(restartT); const r = rec; rec = null; micState = 'off'; fails = 0; if (r) { try { r.stop(); } catch (e) {} } audioMode(); status(); };
+  const stopVoice = () => { clearTimeout(restartT); if (ear.on) ear.stop(); const r = rec; rec = null; micState = 'off'; fails = 0; if (r) { try { r.stop(); } catch (e) {} } audioMode(); status(); };
   // chiude con garbo la sessione; onend ne apre una nuova. Se onend non arriva la si lascia perdere
   const renewVoice = () => {
     if (!cfg.voice) return;
+    if (own()) { if (rec) { const r = rec; rec = null; try { r.stop(); } catch (e) {} } if (ear.on) { ear.newRec(); ear.heal('a mano'); } else startVoice(); return; }
+    if (ear.on) ear.stop();
     if (!rec) { fails = 0; later(200); return; }
     const old = rec; stopping = Date.now();
     try { old.stop(); } catch (e) {}
@@ -524,14 +552,14 @@
     if (Date.now() - aliveAt > quiet) { quiet = Math.min(300000, quiet * 2); renewVoice(); }
   }, 3000);
   // tornando sulla pagina la vecchia sessione di solito e' morta senza dirlo
-  const backFromPause = () => { refocus(); if (cfg.voice) { fails = 0; if (rec) setTimeout(renewVoice, 600); else later(500); } };
+  const backFromPause = () => { refocus(); if (cfg.voice && own()) { if (ear.on) ear.heal('ritorno sulla pagina'); else startVoice(); } else if (cfg.voice) { fails = 0; if (rec) setTimeout(renewVoice, 600); else later(500); } };
   $('voice-on').checked = !!cfg.voice;
-  $('voice-on').onchange = (e) => { cfg.voice = e.target.checked; save('voice', cfg.voice); if (cfg.voice) { fails = 0; startVoice(); } else stopVoice(); };
+  $('voice-on').onchange = (e) => { cfg.voice = e.target.checked; save('voce2', cfg.voice); if (cfg.voice) { fails = 0; startVoice(); } else stopVoice(); };
   $('mic-restart').onclick = () => { if (cfg.voice) { fails = 0; renewVoice(); } };
   const applyVmode = () => document.querySelectorAll('#vmode button').forEach((b) => b.classList.toggle('on', b.dataset.v === cfg.vmode));
-  document.querySelectorAll('#vmode button').forEach((b) => { b.onclick = () => { if (cfg.vmode === b.dataset.v) return; cfg.vmode = b.dataset.v; save('vmode', cfg.vmode); applyVmode(); fails = 0; renewVoice(); }; });
+  document.querySelectorAll('#vmode button').forEach((b) => { b.onclick = () => { if (cfg.vmode === b.dataset.v) return; cfg.vmode = b.dataset.v; save('ascolto', cfg.vmode); applyVmode(); fails = 0; renewVoice(); }; });
   applyVmode();
-  if (standalone) $('mic-note').style.display = '';
+  if (standalone && !own()) $('mic-note').style.display = '';
   $('snd-test').onclick = () => { Wisp.unlockAudio(); Wisp.testSound(); setTimeout(status, 400); };
 
   // ---- angolo coperto
@@ -554,13 +582,19 @@
     setStatus($('st-full'), fs ? 'Attivo' : 'Spento', fs);
     $('fs-why').textContent = fs ? '' : (fullErr ? 'Safari ha risposto: ' + fullErr : '');
     setStatus($('st-wake'), wake ? 'Attivo' : ('wakeLock' in navigator ? 'Non attivo' : 'Imposta Blocco automatico: Mai'), !!wake);
-    const m = { on: 'In ascolto', off: cfg.voice ? 'In ripartenza' : 'Spento', denied: 'Permesso negato, riprovo', none: 'Non disponibile in questo browser' }[micState];
+    const m = { on: 'In ascolto', off: cfg.voice ? 'In ripartenza' : 'Spento', load: 'Mi preparo…', denied: 'Permesso negato, riprovo', none: 'Non disponibile in questo browser' }[micState];
     setStatus($('st-mic'), m, micState === 'on');
+    if (own() && cfg.voice) $('ear-info').textContent = 'Attivo da ' + (ear.stats.dal ? Math.floor((Date.now() - ear.stats.dal) / 60000) : 0) + ' minuti · si è rianimato da solo ' + ear.stats.rianimato + ' volte' + (ear.last ? ' (ultima: ' + ear.last + ')' : '') + (ear.micName ? ' · ' + ear.micName : '');
+    else $('ear-info').textContent = '';
     const au = Wisp.audioState(); setStatus($('st-audio'), au === 'running' ? 'Attivi' : 'Tocca «Prova suono»', au === 'running');
     const q = Wisp.quality(); if (q) setStatus($('st-fps'), q.fps + ' al secondo · qualità ' + (5 - q.livello) + ' su 4', q.fps >= 50);
   };
   status();
   setInterval(() => { if (isOpen()) status(); }, 1000);
+  setInterval(() => { if (isOpen()) $('level').firstChild.style.width = Math.round(Math.min(1, Math.sqrt(ear.level)) * 100) + '%'; }, 100);
+  setInterval(() => { if (started) keepAwake(); }, 20000);   // lo schermo non deve spegnersi mai
+  window.Piwo = { ear };
+  if (cfg.voice && own()) ear.loadModel();   // si prepara gia' prima del tocco
 })();
 </script>
 </body>

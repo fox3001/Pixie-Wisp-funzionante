@@ -104,7 +104,7 @@
 
 <div id="menu" role="dialog" aria-label="Menu">
   <div class="top">
-    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 scena 2 · PROVA</span></h1>
+    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 scena 3 · PROVA</span></h1>
     <button class="primary" id="back">Torna al wisp</button>
   </div>
   <div class="grid">
@@ -130,12 +130,12 @@
       <div class="row"><span class="label">Fluidità</span><span class="status" id="st-fps">…</span></div>
       <div class="row"><span class="label">Schermo intero<br><span class="hint" id="fs-why"></span></span><span class="status" id="st-full">…</span></div>
       <div class="row">
-        <span class="label">Schermo intero da solo<br><span class="hint">al primo tocco. Dopo qualche secondo senza toccare lo schermo spariscono X, orologio, batteria e barretta</span></span>
+        <span class="label">Schermo intero da solo<br><span class="hint">al primo tocco. Dopo qualche secondo senza toccare lo schermo spariscono X, orologio, batteria e barretta. Funziona aprendo Piwo in Chrome, non dall'icona sulla Home</span></span>
         <label class="switch"><input type="checkbox" id="full-on"><span></span></label>
       </div>
       <div class="row"><button id="full-btn">Vai a schermo intero</button></div>
       <div class="row"><button id="film-btn">Modalità film</button></div>
-      <p class="hint">Modalità film: Piwo occupa tutta la pagina, senza lo schermo intero dell'iPad e senza la X. Rende al massimo se apri Piwo dall'icona sulla Home.</p>
+      <p class="hint">Modalità film: Piwo occupa tutta la pagina, senza lo schermo intero dell'iPad e senza la X. Per togliere anche orologio e barretta serve lo schermo intero, dentro Chrome.</p>
     </div>
 
     <div class="card">
@@ -3331,7 +3331,7 @@ class Component extends DCLogic {
   $('back').onclick = () => { closeMenu(); autoFull(); refocus(); };
   $('full-btn').onclick = () => { if (filmMode) film(); closeMenu(); goFull(); refocus();
     // se non succede nulla lo si dice, invece di lasciare tutto uguale senza spiegazioni
-    setTimeout(() => { if (!isFull()) note('Qui lo schermo intero non è permesso: apri Piwo dall\'icona sulla Home', 7000); }, 1200); };
+    setTimeout(() => { if (!isFull()) note(standalone ? 'Dall\'icona l\'iPad non permette lo schermo intero: per averlo apri Piwo dentro l\'app Chrome' : 'Qui lo schermo intero non è permesso: copia l\'indirizzo e aprilo dentro l\'app Chrome', 9000); }, 1200); };
   $('film-btn').onclick = film;
   document.addEventListener('fullscreenchange', () => { status(); refocus(); });
   document.addEventListener('webkitfullscreenchange', () => { status(); refocus(); });

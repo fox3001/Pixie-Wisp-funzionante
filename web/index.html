@@ -277,9 +277,11 @@
   const film = () => {
     filmMode = !filmMode;
     document.documentElement.classList.toggle('film-mode', filmMode);
+    document.documentElement.classList.toggle('immersive-mode', filmMode);
     $('film-btn').textContent = filmMode ? 'Esci dalla modalità film' : 'Modalità film';
     closeMenu();
-    if (filmMode) goFull();
+    // In modalità film non chiedere il fullscreen nativo: la X è un controllo
+    // del browser/iPadOS e non può essere nascosta dalla pagina.
     focusKeyCapture();
     status();
   };

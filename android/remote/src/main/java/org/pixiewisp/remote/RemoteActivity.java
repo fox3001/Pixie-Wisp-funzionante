@@ -69,6 +69,7 @@ public class RemoteActivity extends Activity {
     private BluetoothAdapter adapter;
     private BluetoothHidDevice hid;
     private boolean registered = false;
+    private int retries = 0;
     private BluetoothDevice host;
 
     private TextView status;
@@ -220,11 +221,7 @@ public class RemoteActivity extends Activity {
             @Override
             public void onServiceConnected(int profile, BluetoothProfile proxy) {
                 hid = (BluetoothHidDevice) proxy;
-                BluetoothHidDeviceAppSdpSettings sdp = new BluetoothHidDeviceAppSdpSettings(
-                        "Pixie Remote", "Telecomando di Pixie Wisp", "Pixie Wisp",
-                        BluetoothHidDevice.SUBCLASS1_KEYBOARD, KEYBOARD_DESCRIPTOR);
-                boolean r = hid.registerApp(sdp, null, null, uiExec, callback);
-                if (!r) setStatus("Il telefono non accetta di fare da tastiera Bluetooth.", false);
+                register();
             }
 
             @Override
@@ -234,6 +231,33 @@ public class RemoteActivity extends Activity {
             }
         }, BluetoothProfile.HID_DEVICE);
         if (!ok) setStatus("Questo telefono non supporta il profilo «tastiera Bluetooth».", false);
+    }
+
+    private void register() {
+        if (hid == null) return;
+        BluetoothHidDeviceAppSdpSettings sdp = new BluetoothHidDeviceAppSdpSettings(
+                "Pixie Remote", "Telecomando di Pixie Wisp", "Pixie Wisp",
+                BluetoothHidDevice.SUBCLASS1_KEYBOARD, KEYBOARD_DESCRIPTOR);
+        try {
+            if (!hid.registerApp(sdp, null, null, uiExec, callback))
+                setStatus("Non riesco a fare da tastiera: chiudi e riapri l'app.", false);
+        } catch (Exception e) { setStatus("Bluetooth non disponibile.", false); }
+    }
+
+    // tornando nell'app (dopo blocco schermo o un'altra app) ci si ri-registra e ricollega
+    @Override
+    protected void onResume() {
+        super.onResume();
+        retries = 0;
+        if (hid == null) return;
+        if (!registered) register();
+        else if (host == null) reconnectLast();
+    }
+
+    private void reconnectLast() {
+        String last = prefs.getString("last", null);
+        if (last == null || hid == null || !registered || host != null) return;
+        try { hid.connect(adapter.getRemoteDevice(last)); } catch (Exception ignored) { }
     }
 
     private final BluetoothHidDevice.Callback callback = new BluetoothHidDevice.Callback() {
@@ -258,6 +282,7 @@ public class RemoteActivity extends Activity {
         public void onConnectionStateChanged(BluetoothDevice device, int state) {
             if (state == BluetoothProfile.STATE_CONNECTED) {
                 host = device;
+                retries = 0;
                 prefs.edit().putString("last", device.getAddress()).apply();
                 setStatus("Collegato a " + name(device), true);
             } else if (state == BluetoothProfile.STATE_CONNECTING) {
@@ -266,6 +291,7 @@ public class RemoteActivity extends Activity {
                 if (host == null || host.equals(device)) {
                     host = null;
                     setStatus("Non collegato. Tocca il dispositivo qui sotto per ricollegarti.", false);
+                    if (retries++ < 3) ui.postDelayed(() -> reconnectLast(), 3000);
                 }
             }
             refreshDevices();
@@ -293,7 +319,7 @@ public class RemoteActivity extends Activity {
 
     /** Preme e rilascia un tasto. */
     private void press(byte key) {
-        if (hid == null || host == null) { setStatus("Non collegato: collega prima l'iPad.", false); return; }
+        if (hid == null || host == null) { setStatus("Non collegato: riprovo a collegarmi…", false); reconnectLast(); return; }
         byte[] down = new byte[8];
         down[2] = key;
         hid.sendReport(host, 1, down);
@@ -405,7 +431,7 @@ public class RemoteActivity extends Activity {
         setup.addView(text("1. Sull'iPad apri Impostazioni → Bluetooth e lascia la pagina aperta.\n"
                 + "2. Qui tocca «Cerca l'iPad», poi toccalo nella lista e conferma il codice su tutti e due.\n"
                 + "3. Nella pagina di Pixie Wisp (doppio tap → menu) attiva «Usa un telecomando»: "
-                + "tutti i pulsanti sono già assegnati (tasti da 1 a 7).", 14, "#8FB3C9"));
+                + "tutti i pulsanti sono già assegnati (tasti da 1 a 8).", 14, "#8FB3C9"));
         scanBtn = smallButton("Cerca l'iPad");
         scanBtn.setOnClickListener(v -> toggleScan());
         setup.addView(scanBtn);

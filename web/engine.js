@@ -205,7 +205,7 @@ class Component extends DCLogic {
       Object.assign({}, D0, { n: 1.25, r: 0.85, life: 1.05, up: 1.1, conv: 1.5, tb: 1.2, al: 0.8, la: [1.2, 0.5, 0.3], wi: 0.7, deep: 1, heart: 1 }),   // 3 cuore di luce
       Object.assign({}, D0, { n: 1.1, r: 0.9, life: 1.05, conv: 1.2, al: 0.75, la: [1, 0.75, 0.5], wi: 0.8, deep: 0.7, st: 1 }),                     // 4 polvere di stelle
       Object.assign({}, D0, { n: 1.5, r: 0.72, life: 2.1, up: 0.8, conv: 2.6, tb: 1.7, w: 0.85, al: 0.85, la: [0.9, 0.9, 0.9], wi: 2.6, deep: 0.5 })];  // 5 cometa
-    for (let m = 1; m <= 6; m++) BODIES[m] = Object.assign({}, D0, { mat: m, n: 0.7, al: m === 2 || m === 6 ? 0.34 : 0.42, la: [0.7, 0.3, 0.3], wi: 1.2 });
+    for (let m = 1; m <= 6; m++) BODIES[m] = Object.assign({}, D0, { mat: m, n: 0.38, al: m === 2 || m === 6 ? 0.46 : 0.56, la: [0.7, 0.3, 0.3], wi: 1.2 });
     self._pickBody = (n) => { self._bd = BODIES[n] || D0; }; self._pickBody(self._bodyN || 0);
     // tiene il centro dentro la scatola e rimbalza sui bordi
     // zona in cui puo' stare il centro alla profondita' z (piu' lontano = piu' piccolo = piu' spazio)
@@ -1446,11 +1446,14 @@ class Component extends DCLogic {
         else { vec2 w = vec2(fb(q*.6 + t*.15), fb(q*.6 + vec2(3., -t*.2))); float a = smoothstep(.35, .65, fb(q*.6 + 2.2*w)); c.rgb = mix(c.rgb, mix(cB, cM, a)*c.a, .6); k = .7 + .8*w.y; }
         k *= smoothstep(0., .5, c.a + (k - .75)*.35);
       }
-      c *= k; c = min(c, 1.); c.a = max(c.a, max(c.r, max(c.g, c.b))); gl_FragColor = c*(1. - .8*ba); }`;
+      c *= k; c = min(c, 1.); c.a = max(c.a, max(c.r, max(c.g, c.b))); c *= 1. - .8*ba;
+      vec2 bb = o + ex*v.x + ey*v.y, b2 = (bb - .5)/1.14 + .5, eg = smoothstep(vec2(-.02), vec2(.12), b2)*smoothstep(vec2(-.02), vec2(.12), 1. - b2);
+      vec4 gl = texture2D(B, clamp(b2, 0., 1.), 3.2)*eg.x*eg.y*al*.6, bo = bod(v, 1.)*.82;   // alone sfocato e corpo
+      gl_FragColor = 1. - (1. - c*.85)*(1. - gl)*(1. - bo); }`;
     // per ogni materia: quanto sale, quanto si torce, quanto sono fitti i riccioli, quanto in fretta svanisce
     const SC = [null, [2.3, 0.75, 7, 1.35], [1.15, 1.15, 6, 0.95], [1.0, 1.1, 7, 0.95], [1.4, 0.5, 5, 1.05], [1.6, 0.8, 5.5, 1.2], [0.9, 1.3, 5, 1.05]];
     const glStart = () => {
-      const cn = document.createElement('canvas'); cn.width = 336; cn.height = 400; const g = cn.getContext('webgl', { premultipliedAlpha: true, alpha: true, preserveDrawingBuffer: true }); if (!g) return { bad: 1 }; let bad = 0;
+      const cn = document.createElement('canvas'); cn.width = 336; cn.height = 400; const g = cn.getContext('webgl', { premultipliedAlpha: true, alpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' }); if (!g) return { bad: 1 }; let bad = 0;
       const sh = (ty, src) => { const s = g.createShader(ty); g.shaderSource(s, src); g.compileShader(s); if (!g.getShaderParameter(s, g.COMPILE_STATUS)) { console.error(g.getShaderInfoLog(s)); bad = 1; } return s; };
       cn.addEventListener('webglcontextlost', (e) => { e.preventDefault(); GL = null; });
       const prog = (src, names) => {
@@ -1461,27 +1464,28 @@ class Component extends DCLogic {
       const body = prog(FRAG, ['t', 'm', 'e', 'lag', 'cO', 'cM', 'cC', 'cB']), sim = prog(SIM, N2), show = prog(SHOW, N2);
       g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
       const tex = () => { const x = g.createTexture(); g.bindTexture(g.TEXTURE_2D, x); for (const [a, b] of [[g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE], [g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR]]) g.texParameteri(g.TEXTURE_2D, a, b); return x; };
-      return { cn, g, body, sim, show, bad, B: tex(), T: [tex(), tex()], F: [g.createFramebuffer(), g.createFramebuffer()], cur: 0, key: '', last: -9 };
+      const B = tex(), BF = g.createFramebuffer(); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, 256, 256, 0, g.RGBA, g.UNSIGNED_BYTE, null);
+      g.bindFramebuffer(g.FRAMEBUFFER, BF); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, B, 0); g.bindFramebuffer(g.FRAMEBUFFER, null);
+      return { cn, g, body, sim, show, bad, B, BF, T: [tex(), tex()], F: [g.createFramebuffer(), g.createFramebuffer()], cur: 0, key: '', last: -9 };
     };
     const matBody = (m, Q, A, cO, cM, cC) => {
       if (!GL) GL = glStart(); if (GL.bad) { self._bd = D0; return; }
-      const { g, cn } = GL, W = ctx.canvas.width, H = ctx.canvas.height, gw = ql >= 2 ? 252 : 336, gh = Math.round(gw / 0.84), tw = ql >= 2 ? 320 : 440, th = Math.max(8, Math.round(tw * H / W)), key = gw + ' ' + tw + ' ' + th;
+      const { g, cn } = GL, W = ctx.canvas.width, H = ctx.canvas.height, sw = [640, 520, 420, 320][ql], sh = Math.max(8, Math.round(sw * H / W)), tw = [360, 300, 250, 200][ql], th = Math.max(8, Math.round(tw * H / W)), key = sw + ' ' + sh;
       if (GL.key !== key) {
-        GL.key = key; cn.width = gw + 4 + tw; cn.height = Math.max(gh, th); GL.last = -9;
-        const size = (x, w, h) => { g.bindTexture(g.TEXTURE_2D, x); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, w, h, 0, g.RGBA, g.UNSIGNED_BYTE, null); }; size(GL.B, gw, gh);
-        for (let i = 0; i < 2; i++) { size(GL.T[i], tw, th); g.bindFramebuffer(g.FRAMEBUFFER, GL.F[i]); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, GL.T[i], 0); }
+        GL.key = key; cn.width = sw; cn.height = sh; GL.last = -9;
+        for (let i = 0; i < 2; i++) { g.bindTexture(g.TEXTURE_2D, GL.T[i]); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, tw, th, 0, g.RGBA, g.UNSIGNED_BYTE, null); g.bindFramebuffer(g.FRAMEBUFFER, GL.F[i]); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, GL.T[i], 0); }
         g.bindFramebuffer(g.FRAMEBUFFER, null);
       }
-      const CH = cn.height, X = C.x, Y = C.y, dt = S.dt || 0.016; if (mlx == null || Math.hypot(mlx - X, mly - Y) > Q * 6) { mlx = X; mly = Y; }
+      const X = C.x, Y = C.y, dt = S.dt || 0.016; if (mlx == null || Math.hypot(mlx - X, mly - Y) > Q * 6) { mlx = X; mly = Y; }
       mlx += (X - mlx) * Math.min(1, dt * 3.4); mly += (Y - mly) * Math.min(1, dt * 3.4);
       const f3 = (l, c, k) => g.uniform3f(l, c[0] / 255 * k, c[1] / 255 * k, c[2] / 255 * k), cold = (1 - S.tint) * (1 - (S.purp || 0)), kB = mix3(cM, self._hue2 || [140, 90, 255], cold);
       const s = scaleAt(C.z) / curDS, bx = X - 2.1 * Q * s, by = Y - 3.4 * Q * s, M = ctx.getTransform(), det = M.a * M.d - M.b * M.c;
       if (GL.last !== time && Math.abs(det) > 1e-9) {
         const gap = GL.last < 0 ? 9 : Math.abs(time - GL.last), step = Math.min(0.05, gap); GL.last = time;
-        let U = GL.body.U; g.useProgram(GL.body.pr); g.viewport(0, CH - gh, gw, gh);
+        let U = GL.body.U; g.useProgram(GL.body.pr); g.bindFramebuffer(g.FRAMEBUFFER, GL.BF); g.viewport(0, 0, 256, 256);
         g.uniform1f(U.t, time + 20); g.uniform1f(U.m, m); g.uniform1f(U.e, S.tint); g.uniform2f(U.lag, clamp((mlx - X) / Q * 0.4, -0.6, 0.6), clamp((Y - mly) / Q * 0.5, -0.5, 0.5));
         f3(U.cO, vivid(cO, 1.3), 1); f3(U.cM, vivid(cM, 1.3), 1); f3(U.cC, cC, 1); f3(U.cB, kB, 1); g.drawArrays(g.TRIANGLES, 0, 3);
-        g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_2D, GL.B); g.copyTexSubImage2D(g.TEXTURE_2D, 0, 0, 0, 0, CH - gh, gw, gh); g.activeTexture(g.TEXTURE0);
+        g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_2D, GL.B); g.generateMipmap(g.TEXTURE_2D); g.activeTexture(g.TEXTURE0);
         // dove si trova il corpo sullo schermo (con tutte le rotazioni e gli schiacciamenti degli incantesimi)
         const at = (u, v) => { const px = u * W - M.e, py = (1 - v) * H - M.f, wx = (M.d * px - M.c * py) / det, wy = (M.a * py - M.b * px) / det; return [(wx - bx) / (4.2 * Q * s), 1 - (wy - by) / (5 * Q * s)]; };
         const o = at(0, 0), e1 = at(1, 0), e2 = at(0, 1), now = [o, [e1[0] - o[0], e1[1] - o[1]], [e2[0] - o[0], e2[1] - o[1]]], old = gap > 0.3 || !GL.old ? now : GL.old; GL.old = now;
@@ -1489,15 +1493,12 @@ class Component extends DCLogic {
           g.uniform1f(U.t, time + 20); g.uniform1f(U.m, m); g.uniform1f(U.dt, step); g.uniform1f(U.gap, gap); g.uniform1f(U.asp, W / H); g.uniform1f(U.qh, Q * s * Math.sqrt(Math.abs(det)) / H); g.uniform1f(U.al, clamp(A, 0, 1));
           g.uniform4f(U.K, k[0] * (1 - 0.6 * (S.nap || 0)) * (1 + 0.4 * S.tint), k[1], k[2], k[3] / TR[self._trail || 1][2]); f3(U.cO, vivid(cO, 1.3), 1); f3(U.cM, vivid(cM, 1.3), 1); f3(U.cC, cC, 1); f3(U.cB, kB, 1); };
         const nx = 1 - GL.cur; set(GL.sim, GL.T[GL.cur]); g.bindFramebuffer(g.FRAMEBUFFER, GL.F[nx]); g.viewport(0, 0, tw, th); g.drawArrays(g.TRIANGLES, 0, 3); GL.cur = nx;
-        g.bindFramebuffer(g.FRAMEBUFFER, null); set(GL.show, GL.T[nx]); g.viewport(gw + 4, CH - th, tw, th); g.drawArrays(g.TRIANGLES, 0, 3);
+        g.bindFramebuffer(g.FRAMEBUFFER, null); set(GL.show, GL.T[nx]); g.viewport(0, 0, sw, sh); g.drawArrays(g.TRIANGLES, 0, 3);
       }
       ctx.globalCompositeOperation = 'screen'; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.85; ctx.drawImage(cn, gw + 4, 0, tw, th, 0, 0, W, H); ctx.restore();
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.drawImage(cn, 0, 0, W, H); ctx.restore();
       blob(cO, X, Y - Q * 0.1, Q * 2.1, 0.32 * A);
-      const put = (im, sw, sh, k, al) => { ctx.globalAlpha = al * A; ctx.drawImage(im, 0, 0, sw, sh, X - 2.1 * Q * s * k, Y - (0.9 + 2.5 * k) * Q * s, 4.2 * Q * s * k, 5 * Q * s * k); };
-      if (!GL.sm) { GL.sm = document.createElement('canvas'); GL.sm.width = 34; GL.sm.height = 40; GL.sg = GL.sm.getContext('2d'); }
-      GL.sg.clearRect(0, 0, 34, 40); GL.sg.imageSmoothingQuality = 'high'; GL.sg.drawImage(cn, 0, 0, gw, gh, 0, 0, 34, 40);
-      put(GL.sm, 34, 40, 1.14, 0.6); put(cn, gw, gh, 1, 0.82); ctx.globalAlpha = 1;
+      ctx.globalAlpha = 1;
     };
     const drawAltBody = (kind, Reff, A, cO, cM, cC) => {
       const RB = Reff * BODY, dts = S.dt || 0.016;
@@ -1667,10 +1668,10 @@ class Component extends DCLogic {
           // sfumature scure: stesso colore del corpo ma piu' profondo. Nascono a gruppi, in punti e momenti a caso,
           // salgono e si torcono con la nebbia, si allungano e svaniscono
           if (S.alpha > 0.05) {
-            shadeAcc += dts * 74 * (0.35 + 1.3 * n1(time * 0.8 + 40));
+            shadeAcc += dts * 48 * QL[ql][2] * (0.35 + 1.3 * n1(time * 0.8 + 40));
             while (shadeAcc >= 1) {
               shadeAcc -= 1; const gr = Math.floor(time * 2.3) * 7.3 + Math.floor(Math.random() * 6) * 31.7, a = h(gr) * 6.283 + rnd(-0.4, 0.4), q = (0.2 + 0.8 * Math.sqrt(h(gr + 5))) * rnd(0.85, 1.15);
-              shade.push({ x: C.x + Math.cos(a) * q * RB * 0.8, y: C.y + Math.sin(a) * q * RB * 0.62, z: C.z, vx: rnd(-8, 8), vy: -rnd(18, 55), age: 0, life: rnd(0.9, 1.9) * TR[self._trail || 1][2] * 0.8, r: RB * rnd(0.09, 0.2), seed: Math.random() * 100 });
+              shade.push({ x: C.x + Math.cos(a) * q * RB * 0.8, y: C.y + Math.sin(a) * q * RB * 0.62, z: C.z, vx: rnd(-8, 8), vy: -rnd(18, 55), age: 0, life: rnd(0.9, 1.9) * TR[self._trail || 1][2] * 0.8, r: RB * rnd(0.11, 0.23), seed: Math.random() * 100 });
             }
           }
           let w = 0; const cd = mix3(vivid(mix3(cO, cM, 0.18), 1.3), [0, 0, 0], 0.3);
@@ -1679,7 +1680,7 @@ class Component extends DCLogic {
             p.age += dts; if (p.age >= p.life) continue;
             p.vy -= 105 * dts * (1 - 0.72 * (S.nap || 0)); p.vx += (n1(p.seed * 0.15 + time * 1.7 + p.y * 0.012) - 0.5) * 210 * dts; p.vx *= Math.pow(0.35, dts); p.x += (p.vx + C.vx * 0.8) * dts; p.y += (p.vy + C.vy * 0.8) * dts;
             const u = p.age / p.life, ins = 1 - smoothst(0.75, 1.15, Math.hypot((p.x - C.x) / (RB * 0.95), (p.y - C.y + RB * 0.35) / (RB * 1.35))), al = Math.sin(Math.PI * Math.pow(u, 0.75)) * (0.27 + 0.2 * (shK - 1)) * ins * A, l = Math.hypot(p.vx, p.vy) || 1, ux = p.vx / l, uy = p.vy / l, r = p.r * (0.75 + 0.55 * u);
-            for (let k = -2; k <= 2; k++) blob(cd, p.x + ux * r * 0.55 * k + uy * Math.sin(p.seed + u * 5 + k) * r * 0.22, p.y + uy * r * 0.55 * k - ux * Math.sin(p.seed + u * 5 + k) * r * 0.22, r * (1.05 - 0.2 * Math.abs(k)), al * (1 - 0.22 * Math.abs(k)), p.z);
+            for (let k = -1; k <= 1; k++) blob(cd, p.x + ux * r * 0.5 * k + uy * Math.sin(p.seed + u * 5 + k) * r * 0.22, p.y + uy * r * 0.5 * k - ux * Math.sin(p.seed + u * 5 + k) * r * 0.22, r * (1.1 - 0.15 * Math.abs(k)), al * 1.15 * (1 - 0.25 * Math.abs(k)), p.z);
             shade[w++] = p;
           }
           shade.length = w; ctx.globalCompositeOperation = 'screen';
@@ -2582,7 +2583,7 @@ class Component extends DCLogic {
     };
 
     // ---- fluidita': se l'iPad non sta dietro si abbassa di un livello; se abbassare non aiuta si torna su
-    let qSum = 0, qN = 0, qWait = 90, qPrev = 0, qFail = 0;
+    let qSum = 0, qN = 0, qWait = 90, qPrev = 0, qFail = 0, q0 = 0;
     self._q = () => ({ livello: ql + 1, fps: Math.round(fpsV), immagini: spriteN });
     let fpsV = 60;
     const adapt = (ms) => {
@@ -2591,18 +2592,20 @@ class Component extends DCLogic {
       if (qWait > 0) { qWait--; return; }
       qSum += ms; if (++qN < 90) return;
       const avg = qSum / qN; qSum = 0; qN = 0;
-      if (qPrev && avg > qPrev * 0.93) { qPrev = 0; if (++qFail >= 1) { ql = Math.max(0, ql - 1); qFail = 99; } return; }
+      if (avg > 19.5 && ql < QL.length - 1) { if (!qPrev) { qPrev = avg; q0 = ql; } ql++; qWait = 20; return; }
+      if (qPrev && avg > 19.5 && avg < 36 && avg > qPrev * 0.9) { ql = q0; qWait = 1200 * ++qFail; }   // nemmeno al minimo cambia: ritento tra un po'
       qPrev = 0;
-      if (qFail < 99 && avg > 19.5 && ql < QL.length - 1) { qPrev = avg; ql++; qWait = 20; }
     };
 
     let last = performance.now();
     const loop = (now) => {
       if (!self._cv) { self._raf = null; return; }
       self._raf = requestAnimationFrame(loop);
-      const raw = now - last, dt = Math.min(0.05, Math.max(0, raw / 1000)); last = now;
+      const raw = now - last, tot = raw > 400 ? 0.05 : Math.max(0, raw / 1000), dt = Math.min(0.1, tot); last = now;
       adapt(raw); tickN++;
-      step(dt);
+      // se un fotogramma tarda, il movimento recupera: mai al rallentatore
+      const ns = Math.max(1, Math.ceil(tot / 0.05 - 1e-6)); for (let i = 0; i < ns; i++) step(tot / ns);
+      S.dt = dt;
       draw();
       self._fxDraw(dt);
       edges();

@@ -875,6 +875,7 @@ class Component extends DCLogic {
       Object.assign({}, D0, { n: 1.25, r: 0.85, life: 1.05, up: 1.1, conv: 1.5, tb: 1.2, al: 0.8, la: [1.2, 0.5, 0.3], wi: 0.7, deep: 1, heart: 1 }),   // 3 cuore di luce
       Object.assign({}, D0, { n: 1.1, r: 0.9, life: 1.05, conv: 1.2, al: 0.75, la: [1, 0.75, 0.5], wi: 0.8, deep: 0.7, st: 1 }),                     // 4 polvere di stelle
       Object.assign({}, D0, { n: 1.5, r: 0.72, life: 2.1, up: 0.8, conv: 2.6, tb: 1.7, w: 0.85, al: 0.85, la: [0.9, 0.9, 0.9], wi: 2.6, deep: 0.5 })];  // 5 cometa
+    for (const k of ['medusa', 'topo', 'drago', 'galassia', 'batuffolo', 'fantasma']) BODIES.push(Object.assign({}, D0, { kind: k, la: [0.25, 0, 0], wi: 0 }));
     self._pickBody = (n) => { self._bd = BODIES[n] || D0; }; self._pickBody(self._bodyN || 0);
     // tiene il centro dentro la scatola e rimbalza sui bordi
     // zona in cui puo' stare il centro alla profondita' z (piu' lontano = piu' piccolo = piu' spazio)
@@ -2030,6 +2031,89 @@ class Component extends DCLogic {
     const fbm2 = (x, y) => { let v = 0, a = 0.5; for (let o = 0; o < 4; o++) { v += a * vn(x, y); x = x * 2.03 + 1.7; y = y * 2.03 + 9.2; a *= 0.5; } return v; };
     const smoothst = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
     const mix3 = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+    // ---- corpi con una forma tutta loro, disegnati con nastri e nuvole di luce (bordi sempre sfumati)
+    let lagX = null, lagY = 0, chain = null;
+    const rgba = (c, a) => 'rgba(' + Math.round(clamp(c[0], 0, 255)) + ',' + Math.round(clamp(c[1], 0, 255)) + ',' + Math.round(clamp(c[2], 0, 255)) + ',' + clamp(a, 0, 1).toFixed(3) + ')';
+    const PASS4 = [[2.5, 0.13], [1.7, 0.22], [1.05, 0.4], [0.5, 0.6]], PASS2 = [[1.9, 0.26], [0.8, 0.62]];
+    // nastro: f(u) -> [x, y], largo r0 all'inizio e r1 alla fine
+    const fil = (n, f, c0, c1, r0, r1, a0, a1, lite) => {
+      const P = []; for (let i = 0; i < n; i++) P.push(f(i / (n - 1)));
+      const a = P[0], b = P[n - 1], far = Math.hypot(a[0] - b[0], a[1] - b[1]) > r0;
+      ctx.globalAlpha = 1;
+      for (const [w, k] of (lite ? PASS2 : PASS4)) {
+        if (far) { const g = ctx.createLinearGradient(a[0], a[1], b[0], b[1]); g.addColorStop(0, rgba(c0, a0 * k)); g.addColorStop(1, rgba(c1, a1 * k)); ctx.fillStyle = g; } else ctx.fillStyle = rgba(c0, a0 * k);
+        const L = [], Rr = [];
+        for (let i = 0; i < n; i++) { const p = P[Math.max(0, i - 1)], q = P[Math.min(n - 1, i + 1)], dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy) || 1, r = (r0 + (r1 - r0) * i / (n - 1)) * w * 0.62; L.push([P[i][0] - dy / l * r, P[i][1] + dx / l * r]); Rr.push([P[i][0] + dy / l * r, P[i][1] - dx / l * r]); }
+        ctx.beginPath(); ctx.moveTo(L[0][0], L[0][1]); for (const q of L) ctx.lineTo(q[0], q[1]);
+        ctx.arc(b[0], b[1], r1 * w * 0.62, 0, 0.001); for (let i = n - 1; i >= 0; i--) ctx.lineTo(Rr[i][0], Rr[i][1]); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.arc(b[0], b[1], r1 * w * 0.62, 0, 6.3); if (r1 > r0 * 0.5) ctx.fill();
+      }
+    };
+    // massa: contorno chiuso riempito di luce, piu' chiaro attorno a (hx, hy), che sfuma verso il bordo
+    const mass = (P, hx, hy, R0, cin, cmid, cout, al) => {
+      let cx = 0, cy = 0; for (const p of P) { cx += p[0]; cy += p[1]; } cx /= P.length; cy /= P.length; ctx.globalAlpha = 1;
+      const g = ctx.createRadialGradient(hx, hy, 0, hx, hy, R0), N = 9; g.addColorStop(0, rgba(cin, al)); g.addColorStop(0.45, rgba(cmid, al * 0.9)); g.addColorStop(1, rgba(cout, al * 0.62)); ctx.fillStyle = g;
+      for (let k = 0; k < N; k++) { const s = 1.13 - 0.26 * k / (N - 1); ctx.beginPath(); P.forEach((p, i) => { const x = cx + (p[0] - cx) * s, y = cy + (p[1] - cy) * s; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); ctx.fill(); }
+    };
+    const oval = (x, y, rx, ry, wob) => { const P = []; for (let i = 0; i < 44; i++) { const a = i / 44 * 6.2832, w = 1 + (wob || 0) * (n1(i * 0.7 + time * 1.3) - 0.5) * Math.min(1, Math.min(i, 44 - i) / 6); P.push([x + Math.cos(a) * rx * w, y + Math.sin(a) * ry * w]); } return P; };
+    const formBody = (K, Q, A, cO, cM0, cC) => {
+      const X = C.x, Y = C.y, T = time, dt = S.dt || 0.016, cold = (1 - S.tint) * (1 - (S.purp || 0)), cM = vivid(cM0, 1.35), deep = mix3(vivid(cO, 1.3), [0, 80, 255], 0.4 * cold), W = [255, 255, 255], pink = mix3(cM, [255, 120, 190], 0.85 * cold);
+      if (lagX == null || Math.hypot(lagX - X, lagY - Y) > Q * 6) { lagX = X; lagY = Y; }
+      lagX += (X - lagX) * Math.min(1, dt * 3.2); lagY += (Y - lagY) * Math.min(1, dt * 3.2);
+      const lx = clamp(lagX - X, -Q * 1.5, Q * 1.5), ly = clamp(lagY - Y, -Q, Q), tn = C.turn || 0, al = 0.2 * A;
+      ctx.globalCompositeOperation = 'screen'; blob(deep, X, Y, Q * 2, 0.34 * A);
+      if (K === 'medusa') {
+        const pu = Math.sin(T * 2.6), w = Q * (1.06 + 0.08 * pu), hh = Q * (1.38 - 0.1 * pu), y0 = Y + Q * 0.55;
+        for (let i = 0; i < 10; i++) { const k = i / 9 * 2 - 1, L = Q * (1.15 + 0.5 * n1(i * 5.1)), ph = i * 1.7;
+          fil(16, (u) => [X + k * w * (0.86 - 0.25 * u) + Math.sin(T * 2.2 - u * 5 + ph) * Q * 0.17 * u + lx * u * 0.8, y0 + L * u + ly * u * 0.5], cM, deep, Q * 0.1, Q * 0.025, 0.9 * A, 0.3 * A); }
+        for (let i = 0; i < 3; i++) fil(14, (u) => [X + (i - 1) * Q * 0.32 + Math.sin(T * 1.7 - u * 4 + i * 2) * Q * 0.2 * u + lx * u * 0.6, y0 + Q * 0.95 * u], cC, cM, Q * 0.24, Q * 0.07, 0.6 * A, 0.2 * A);
+        const P = []; for (let i = 0; i <= 30; i++) { const a = Math.PI * i / 30; P.push([X - Math.cos(a) * w, y0 - Math.sin(a) * hh]); } for (let i = 1; i < 28; i++) { const k = 1 - i / 28 * 2; P.push([X + k * w, y0 + Math.abs(Math.sin(k * 7.85)) * Q * 0.13]); }
+        mass(P, X, Y - Q * 0.25, Q * 1.35, cC, cM, deep, al);
+        fil(40, (u) => { const a = Math.PI * (0.06 + 0.88 * u); return [X - Math.cos(a) * w * 0.99, y0 - Math.sin(a) * hh * 0.99]; }, W, W, Q * 0.05, Q * 0.05, 0.6 * A, 0.6 * A);
+        for (const k of [-0.5, 0, 0.5]) fil(16, (u) => [X + k * w * Math.sin(1.57 * (0.15 + 0.85 * u)) * 1.1, y0 - hh * Math.cos(1.45 * u) * 0.93], cC, cM, Q * 0.06, Q * 0.04, 0.4 * A, 0.25 * A);
+      } else if (K === 'topo') {
+        self._tw = Math.abs(lx) > 26 ? Math.sign(lx) : (self._tw || 1); self._td = (self._td == null ? 1 : self._td) + (self._tw - (self._td == null ? 1 : self._td)) * Math.min(1, dt * 4);
+        fil(30, (u) => [X + self._td * Q * (0.55 + 1.3 * Math.sin(u * 1.75)) + lx * u * 0.5, Y + Q * (0.62 - 1.45 * u * u * u) + Math.sin(T * 2.4 - u * 5) * Q * 0.13 * u], cM, pink, Q * 0.17, Q * 0.05, 0.95 * A, 0.95 * A);
+        for (const sd of [-1, 1]) { const l = sd * 0.66 + tn * 0.75, w = Math.max(0.4, Math.cos(l * 0.9)), tw = Math.sin(T * 1.3 + sd) > 0.93 ? Math.sin(T * 40) * 0.05 : 0, ex = X + Math.sin(l) * Q * 1.12 + lx * 0.12, ey = Y - Q * (0.9 + tw) + ly * 0.1;
+          mass(oval(ex, ey, Q * 0.5 * w, Q * 0.52, 0), ex, ey, Q * 0.75, cM, cM, deep, al * 1.15); mass(oval(ex, ey + Q * 0.04, Q * 0.29 * w, Q * 0.32, 0), ex, ey, Q * 0.4, pink, pink, pink, al * 1.3); }
+        mass(oval(X, Y + Q * 0.05, Q * 1.08, Q * 0.98, 0.07), X, Y - Q * 0.2, Q * 1.35, cC, cM, deep, al * 1.15);
+        for (const k of [-1, 1]) mass(oval(X + k * Q * 0.42 + tn * Q * 0.2, Y + Q * (0.98 + 0.03 * Math.sin(T * 9 + k)), Q * 0.2, Q * 0.13, 0), X + k * Q * 0.42, Y + Q, Q * 0.3, W, cC, cM, al * 1.4);
+        const nx = X + Math.sin(tn * 0.95) * Q * 0.86, ny = Y + Q * 0.5;
+        for (const k of [-1, 1]) for (let j = 0; j < 3; j++) fil(8, (u) => [nx + k * Q * (0.16 + 0.8 * u), ny + Q * ((j - 1) * 0.22 * u + 0.03 + 0.02 * Math.sin(T * 14 + j)) + Q * 0.05 * u * u], W, cC, Q * 0.03, Q * 0.014, 0.9 * A, 0.45 * A, 1);
+        blob(pink, nx, ny, Q * 0.3, 0.95 * A); blob([255, 215, 235], nx, ny - Q * 0.02, Q * 0.15, 0.95 * A);
+      } else if (K === 'drago') {
+        const N = 40, d = Q * 0.125; if (!chain || Math.hypot(chain[0][0] - X, chain[0][1] - Y) > Q * 8) chain = Array.from({ length: N }, (_, i) => [X + i * d * 0.7, Y - i * d * 0.4]);
+        chain[0][0] = X; chain[0][1] = Y - Q * 0.25;
+        for (let i = 1; i < N; i++) { const p = chain[i], q = chain[i - 1], u = i / N, wx = X + Math.sin(T * 1.5 - u * 7) * Q * 1.5 * Math.min(1, u * 1.6), wy = Y - Q * (0.3 + 1.5 * u) + Math.cos(T * 1.1 - u * 6) * Q * 0.2; p[0] += (wx - p[0]) * dt * 2.4; p[1] += (wy - p[1]) * dt * 2.4; const dx = p[0] - q[0], dy = p[1] - q[1], l = Math.hypot(dx, dy) || 1; p[0] = q[0] + dx / l * d; p[1] = q[1] + dy / l * d; }
+        const at = (u) => { const f = u * (N - 1.001), i = Math.floor(f), k = f - i; return [lerp(chain[i][0], chain[i + 1][0], k), lerp(chain[i][1], chain[i + 1][1], k)]; };
+        for (let i = 0; i < 46; i++) { const u = i / 45, q = at(u); blob(mix3(cM, deep, u * 0.7), q[0], q[1], Q * (0.72 * Math.pow(1 - u, 0.8) + 0.1), 0.5 * A); blob(cC, q[0], q[1], Q * (0.34 * (1 - u) + 0.04), 0.4 * A); }
+        for (let i = 7; i < N - 3; i += 3) { const p = chain[i], q = chain[i - 1], u = i / N, r = Q * 0.42 * (1 - u) + Q * 0.06; let nx = -(p[1] - q[1]) / d, ny = (p[0] - q[0]) / d; if (ny > 0) { nx = -nx; ny = -ny; } fil(6, (v) => [p[0] + nx * r * (0.6 + 1.1 * v) + (p[0] - q[0]) * v * 1.5, p[1] + ny * r * (0.6 + 1.1 * v)], cM, W, r * 0.4, r * 0.05, 0.8 * A, 0.7 * A, 1); }
+        for (const k of [-1, 1]) { const hx = X + Math.sin(k * 0.45 + tn * 0.8) * Q * 0.85; fil(14, (u) => [hx + k * Q * 0.4 * Math.sin(u * 1.9) + lx * 0.2 * u, Y - Q * (0.6 + 0.75 * u)], cM, W, Q * 0.2, Q * 0.03, 1 * A, 1 * A); }
+        mass(oval(X, Y + Q * 0.08, Q * 1.02, Q * 0.82, 0.05), X, Y - Q * 0.1, Q * 1.25, cC, cM, deep, al * 1.2);
+        for (const k of [-1, 1]) fil(16, (u) => [X + k * Q * (0.5 + 1.0 * u) + lx * 0.5 * u, Y + Q * (0.58 + 0.3 * Math.sin(u * 3.4 + T * 2.5) * u)], cC, cM, Q * 0.06, Q * 0.02, 0.95 * A, 0.5 * A);
+      } else if (K === 'galassia') {
+        const sp = T * 1.05; blob(cM, X, Y, Q * 1.25, 0.85 * A);
+        for (let a = 0; a < 4; a++) { const at = (u) => { const an = a * 1.5708 + sp + u * 3.5, r = Q * (0.25 + 1.15 * u); return [X + Math.cos(an) * r + lx * u * 0.6, Y + Math.sin(an) * r * 0.88 + ly * u * 0.6]; };
+          for (let i = 0; i < 34; i++) { const u = i / 33 * 0.8, q = at(u); blob(mix3(cC, u < 0.4 ? cM : mix3(cM, mix3(deep, [150, 80, 255], 0.6 * cold), (u - 0.4) * 2), Math.min(1, u * 2.4)), q[0], q[1], Q * (0.42 - 0.2 * u), 0.36 * A); }
+          fil(26, (u) => at(0.3 + u * 0.7), cC, mix3(deep, [150, 80, 255], 0.6 * cold), Q * 0.1, Q * 0.025, 0.5 * A, 0.8 * A);
+          for (let i = 0; i < 11; i++) { const p = at(0.2 + i * 0.075), tw = 0.5 + 0.5 * Math.sin(T * 5 + i * 2 + a); blob(W, p[0] + Math.sin(i * 7) * Q * 0.12, p[1] + Math.cos(i * 5) * Q * 0.12, Q * 0.11, (0.3 + 0.7 * tw) * A); } }
+        blob(W, X, Y - Q * 0.15, Q * 0.62, 0.8 * A);
+      } else if (K === 'batuffolo') {
+        for (let i = 0; i < 120; i++) { const an = i / 120 * 6.2832 + 0.1 * Math.sin(i * 9), L = Q * (0.42 + 0.34 * h(i * 3.3)) * (1 + 0.1 * Math.sin(T * 6 + i)), bx = Math.cos(an), by = Math.sin(an), cv = Math.sin(T * 2 + i * 0.6) * 0.22, wt = i % 4 === 0;
+          fil(6, (u) => [X + bx * (Q * 0.72 + L * u) - by * cv * L * u + lx * 0.55 * u, Y + by * (Q * 0.68 + L * u) + bx * cv * L * u + ly * 0.55 * u - Q * 0.1 * u], cM, wt ? cC : deep, Q * 0.15, Q * 0.015, 0.85 * A, (wt ? 0.8 : 0.5) * A, 1); }
+        for (const k of [-1, 1]) { const f = (u) => [X + k * Q * (0.2 + 0.42 * u) + lx * 0.35 * u, Y - Q * (0.75 + 0.85 * Math.sin(u * 1.5)) + Math.sin(T * 5 + k) * Q * 0.04 * u]; fil(12, f, cM, cC, Q * 0.07, Q * 0.05, 1 * A, 1 * A); const e = f(1); blob(cM, e[0], e[1], Q * 0.5, 0.9 * A); blob(W, e[0], e[1], Q * 0.24, 1 * A); }
+        mass(oval(X, Y, Q * 1.02, Q * 0.97, 0.12), X, Y - Q * 0.2, Q * 1.3, cC, cM, deep, al * 1.1);
+      } else {
+        const w = Q * 1.0, top = Y - Q * 1.12, bot = Y + Q * 0.98, P = [], sw = (v) => Math.sin(T * 2.4 - v * 3) * Q * 0.07 * v + lx * v * 0.6;
+        for (let i = 0; i <= 26; i++) { const a = Math.PI * i / 26; P.push([X - Math.cos(a) * w, top + w - Math.sin(a) * w]); }
+        for (let i = 1; i <= 8; i++) { const v = i / 8; P.push([X + w * (1 + 0.14 * v) + sw(v), top + w + (bot - top - w) * v]); }
+        for (let i = 1; i < 72; i++) { const k = i / 72; P.push([X + w * 1.14 * (1 - 2 * k) + sw(1), bot - Q * 0.12 + Q * 0.34 * Math.pow(Math.abs(Math.sin(k * Math.PI * 3)), 0.8) * (1 + 0.25 * Math.sin(T * 3 + k * 12)) + ly * 0.3]); }
+        for (let i = 8; i >= 1; i--) { const v = i / 8; P.push([X - w * (1 + 0.14 * v) + sw(v), top + w + (bot - top - w) * v]); }
+        for (const k of [-1, 1]) for (let i = 0; i < 12; i++) { const u = i / 11, wv = Math.sin(T * 2.2 + k) * 0.18; blob(mix3(cM, cC, u * 0.7), X + k * Q * (0.8 + 0.62 * u) + lx * 0.4 * u, Y + Q * (0.62 - (0.42 + wv) * Math.sin(u * 1.57)), Q * (0.36 - 0.05 * u), 0.5 * A); }
+        mass(P, X, Y - Q * 0.35, Q * 1.75, cC, cM, deep, al * 1.15);
+      }
+      ctx.globalAlpha = 1;
+    };
     const drawAltBody = (kind, Reff, A, cO, cM, cC) => {
       const RB = Reff * BODY, dts = S.dt || 0.016;
       const blurPx = (px) => 'blur(' + Math.max(0.5, px * view.s * scaleAt(C.z)).toFixed(1) + 'px)';
@@ -2101,6 +2185,7 @@ class Component extends DCLogic {
         ctx.filter = 'none';
       } else if (kind === 'scintille') {
         // fiamma "viva": centinaia di piccole fiammelle che nascono dal corpo, salgono, si torcono e svaniscono
+        if (self._bd.kind) { formBody(self._bd.kind, Reff * 0.98, A, cO, cM, cC); return; }
         ctx.globalCompositeOperation = 'screen';
         if (S.alpha > 0.05) {
           fireAcc += dts * 460 * self._bd.n * QL[ql][2] * (1 - 0.3 * (S.nap || 0)) * (1 + S.tint) * (1 - 0.75 * clamp(S.melt || 0, 0, 1)); // piu' fiammelle, in proporzione alla creatura ingrandita

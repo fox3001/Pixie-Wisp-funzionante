@@ -90,7 +90,7 @@
 
 <div id="menu" role="dialog" aria-label="Menu">
   <div class="top">
-    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 26/12 colpo magico</span></h1>
+    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 26/12 microfono</span></h1>
     <button class="primary" id="back">Torna al wisp</button>
   </div>
   <div class="grid">
@@ -378,14 +378,16 @@
 
   // ---- voce (Safari: webkitSpeechRecognition)
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let rec = null, micState = 'off', restartT = null;
+  let rec = null, micState = 'off', restartT = null, heardAt = 0;
   const startVoice = () => {
     if (!SR) { micState = 'none'; status(); return; }
     if (rec) return;
     try {
-      rec = new SR();
+      rec = new SR(); heardAt = Date.now();
+      const me = rec;   // ignora gli eventi di una sessione gia' sostituita
       rec.lang = 'it-IT'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 3;
       rec.onresult = (ev) => {
+        if (rec !== me) return; heardAt = Date.now();
         for (let i = ev.resultIndex; i < ev.results.length; i++) {
           const r = ev.results[i];
           for (let j = 0; j < r.length; j++) { const cmd = VoiceMatch.checkText(r[j].transcript); if (cmd) { run(cmd); return; } }
@@ -394,6 +396,7 @@
       rec.onstart = () => { micState = 'on'; status(); };
       rec.onerror = (ev) => { if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') { micState = 'denied'; cfg.voice = false; } status(); };
       rec.onend = () => {
+        if (rec !== me) return;
         rec = null;
         if (micState === 'on') micState = 'off';
         if (cfg.voice) { clearTimeout(restartT); restartT = setTimeout(startVoice, 300); }  // riparte da solo
@@ -403,6 +406,12 @@
     } catch (e) { rec = null; micState = 'off'; status(); }
   };
   const stopVoice = () => { clearTimeout(restartT); if (rec) { try { rec.abort(); } catch (e) {} } rec = null; micState = 'off'; status(); };
+  // guardiano: se l'ascolto si ferma in silenzio (succede su iPad) lo si ricrea
+  setInterval(() => {
+    if (!cfg.voice || !SR || document.visibilityState !== 'visible') return;
+    if (!rec) startVoice();
+    else if (Date.now() - heardAt > 20000) { stopVoice(); restartT = setTimeout(startVoice, 250); }
+  }, 4000);
   $('voice-on').checked = !!cfg.voice;
   $('voice-on').onchange = (e) => { cfg.voice = e.target.checked; save('voice', cfg.voice); if (cfg.voice) startVoice(); else stopVoice(); };
 

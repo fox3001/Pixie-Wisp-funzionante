@@ -194,8 +194,8 @@ class Component extends DCLogic {
     // margine: la parte visibile del bagliore resta dentro; le code piu' tenui sfumano sul bordo
     const M = 0.62 * 1.9 * R * BODY * 1.06 + 4;
     // disegni degli occhi: distanza, grandezza, altezza sul muso, quanto sono allungati
-    const EYES = [{ sep: 0.62, size: 0.97, up: 0, tall: 1 }, { sep: 0.72, size: 1.16, up: -0.16, tall: 1 }, { sep: 0.72, size: 0.7, up: -0.06, tall: 1.05 }, { sep: 0.6, size: 0.84, up: 0.1, tall: 1.5 }, { sep: 0.46, size: 1, up: 0, tall: 1 }];
-    self._pickEyes = (n) => { self._eyes = EYES[n] || EYES[0]; }; self._pickEyes(self._eyesN || 0);
+    const EYES = [{ sep: 0.68, size: 0.78, up: -0.18, tall: 1 }, { sep: 0.76, size: 0.66, up: -0.25, tall: 1 }, { sep: 0.85, size: 0.56, up: -0.29, tall: 1 }, { sep: 0.72, size: 0.62, up: -0.38, tall: 1 }];
+    self._pickEyes = (n) => { self._eyes = EYES[n] || EYES[1]; }; self._pickEyes(self._eyesN == null ? 1 : self._eyesN);
     // tiene il centro dentro la scatola e rimbalza sui bordi
     // zona in cui puo' stare il centro alla profondita' z (piu' lontano = piu' piccolo = piu' spazio)
     // margine in piu' tutto attorno: la creatura sta in un'area un po' piu' piccola della scena
@@ -2025,7 +2025,7 @@ class Component extends DCLogic {
         for (const e of eyes) {
           if (e.z <= 0.02) continue;
           e.vis = Math.min(1, (e.z - 0.02) / 0.25);
-          e.rw = Math.max(0.3, er * Math.cos(e.L) / Math.cos(self._eyes.sep));
+          e.rw = Math.max(0.3, er * Math.min(1.1, Math.cos(e.L) / Math.cos(self._eyes.sep)));   // di fronte tondi; girandosi si stringono (tridimensionalita')
           // chiusi non spariscono: restano una linea spessa
           const rawH = Math.cos(e.B) / Math.cos(0.06) * ap * (1 - S.squint);
           e.rh = Math.max(er * 0.2, er * rawH * EY.tall);

@@ -196,6 +196,16 @@ class Component extends DCLogic {
     // disegni degli occhi: distanza, grandezza, altezza sul muso, quanto sono allungati
     const EYES = [{ sep: 0.68, size: 0.78, up: -0.18, tall: 1 }, { sep: 0.76, size: 0.66, up: -0.25, tall: 1 }, { sep: 0.85, size: 0.56, up: -0.29, tall: 1 }, { sep: 0.72, size: 0.62, up: -0.38, tall: 1 }, { sep: 0.46, size: 1, up: 0, tall: 1 }];   // l'ultimo: occhi originali
     self._pickEyes = (n) => { self._eyes = EYES[n] || EYES[1]; }; self._pickEyes(self._eyesN == null ? 1 : self._eyesN);
+    // disegni del corpo. n quante fiammelle, r grandezza, life durata, up spinta in alto, conv quanto si chiudono a punta,
+    // tb turbolenza, w larghezza, la strati di luce [alone, mezzo, cuore], wi fumo, deep blu profondo sui bordi, heart cuore di luce, st stelline
+    const D0 = { n: 1, r: 1, life: 1, up: 1, conv: 0, tb: 1, w: 1, al: 1, la: [1, 1, 1], wi: 1, deep: 0, heart: 0, st: 0 };
+    const BODIES = [D0,
+      Object.assign({}, D0, { n: 1.9, r: 0.56, life: 1.12, up: 1.75, conv: 3.4, tb: 2.1, al: 1.15, la: [0.9, 0.7, 0.7], wi: 0.4, deep: 0.45 }),   // 1 fiamma viva
+      Object.assign({}, D0, { n: 1.1, r: 0.92, life: 1.35, up: 1.15, conv: 9, tb: 0.3, w: 0.95, la: [1.1, 1.15, 1], wi: 0.15, deep: 0.25 }),      // 2 goccia
+      Object.assign({}, D0, { n: 1.25, r: 0.85, life: 1.05, up: 1.1, conv: 1.5, tb: 1.2, al: 0.8, la: [1.2, 0.5, 0.3], wi: 0.7, deep: 1, heart: 1 }),   // 3 cuore di luce
+      Object.assign({}, D0, { n: 1.1, r: 0.9, life: 1.05, conv: 1.2, al: 0.75, la: [1, 0.75, 0.5], wi: 0.8, deep: 0.7, st: 1 }),                     // 4 polvere di stelle
+      Object.assign({}, D0, { n: 1.5, r: 0.72, life: 2.1, up: 0.8, conv: 2.6, tb: 1.7, w: 0.85, al: 0.85, la: [0.9, 0.9, 0.9], wi: 2.6, deep: 0.5 })];  // 5 cometa
+    self._pickBody = (n) => { self._bd = BODIES[n] || D0; }; self._pickBody(self._bodyN || 0);
     // tiene il centro dentro la scatola e rimbalza sui bordi
     // zona in cui puo' stare il centro alla profondita' z (piu' lontano = piu' piccolo = piu' spazio)
     // margine in piu' tutto attorno: la creatura sta in un'area un po' piu' piccola della scena
@@ -1423,20 +1433,21 @@ class Component extends DCLogic {
         // fiamma "viva": centinaia di piccole fiammelle che nascono dal corpo, salgono, si torcono e svaniscono
         ctx.globalCompositeOperation = 'screen';
         if (S.alpha > 0.05) {
-          fireAcc += dts * 460 * QL[ql][2] * (1 - 0.3 * (S.nap || 0)) * (1 + S.tint) * (1 - 0.75 * clamp(S.melt || 0, 0, 1)); // piu' fiammelle, in proporzione alla creatura ingrandita
+          fireAcc += dts * 460 * self._bd.n * QL[ql][2] * (1 - 0.3 * (S.nap || 0)) * (1 + S.tint) * (1 - 0.75 * clamp(S.melt || 0, 0, 1)); // piu' fiammelle, in proporzione alla creatura ingrandita
           while (fireAcc >= 1) {
             fireAcc -= 1;
-            const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * RB * 0.75;
+            const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * RB * 0.75 * self._bd.w;
             const bandY = Math.sin(a) * rr * 0.7;
-            fire.push({ ly: bandY < -RB * 0.17 ? 0 : bandY > RB * 0.17 ? 2 : 1, aq: smoothst(0.3, 0.55, n1(a * 1.6 + time * 0.9)), tf: smoothst(0.45, 0.7, n1(a * 2.3 - time * 0.6 + 17)), x: C.x + Math.cos(a) * rr, y: C.y + Math.sin(a) * rr * 0.7, z: C.z, vx: -C.vx * 0.03 + (Math.random() - 0.5) * 20, vy: -C.vy * 0.2 - rnd(30, 70), age: 0, life: rnd(0.55, 1.15), r: RB * rnd(0.34, 0.54), seed: Math.random() * 100 });
+            fire.push({ ly: bandY < -RB * 0.17 ? 0 : bandY > RB * 0.17 ? 2 : 1, aq: smoothst(0.3, 0.55, n1(a * 1.6 + time * 0.9)), tf: smoothst(0.45, 0.7, n1(a * 2.3 - time * 0.6 + 17)), x: C.x + Math.cos(a) * rr, y: C.y + Math.sin(a) * rr * 0.7, z: C.z, vx: -C.vx * 0.03 + (Math.random() - 0.5) * 20, vy: -C.vy * 0.2 - rnd(30, 70), age: 0, life: rnd(0.55, 1.15) * self._bd.life, r: RB * rnd(0.34, 0.54) * self._bd.r, seed: Math.random() * 100 });
           }
           for (const p of fire) if (!p.tr) { p.tr = 1; p.life *= TR[self._trail || 1][2]; }
         }
         let n = 0;
         for (const p of fire) {
           p.age += dts; if (p.age >= p.life) continue;
-          p.vy -= 260 * dts * (1 + 0.4 * S.tint) * (1 - 0.72 * (S.nap || 0));
-          p.vx += (n1(p.seed + time * 3 + p.y * 0.01) - 0.5) * 240 * dts;
+          if (self._bd.conv) { const up = clamp((C.y - p.y) / (RB * 1.2), 0, 1); p.vx += (C.x - p.x) * self._bd.conv * up * 6 * dts; }
+          p.vy -= 260 * self._bd.up * dts * (1 + 0.4 * S.tint) * (1 - 0.72 * (S.nap || 0));
+          p.vx += (n1(p.seed + time * 3 + p.y * 0.01) - 0.5) * 240 * self._bd.tb * dts;
           p.vx *= Math.pow(0.3, dts);
           if (S.stir > 0.01) {
             // grattatina: il corpo viene mescolato, le fiammelle girano attorno al centro
@@ -1469,7 +1480,7 @@ class Component extends DCLogic {
         fire.length = n;
         // fumo di luce: pochi sbuffi grandi e tenui che salgono, si allargano e svaniscono
         if (S.alpha > 0.05 && S.mode !== 'gelatina' && !(S.fire > 0.1)) {
-          smokeAcc += dts * (13 - 8 * (S.nap || 0));
+          smokeAcc += dts * self._bd.wi * (13 - 8 * (S.nap || 0));
           while (smokeAcc >= 1) {
             smokeAcc -= 1;
             wisps.push({ x: C.x + (Math.random() - 0.5) * RB * 0.9, y: C.y - RB * rnd(0.3, 0.75), z: C.z, vx: -C.vx * 0.12 + rnd(-16, 16), vy: -rnd(55, 105), age: 0, life: rnd(1.3, 2.3), r: RB * rnd(0.3, 0.5), seed: Math.random() * 100 });
@@ -1501,13 +1512,25 @@ class Component extends DCLogic {
           let c = s < 0.2 ? mix3(cC, cM, 0.8 + 0.2 * smoothst(0, 0.2, s))
             : s < 0.55 ? mix3(cM, cAz, smoothst(0.2, 0.55, s))
             : mix3(cAz, cO, smoothst(0.55, 1, s));
-          const a = smoothst(0, 0.3, s) * Math.pow(1 - s, 1.1) * 0.33 / Math.sqrt(QL[ql][2]) * A; // nascono tenui: niente accumulo bianco al centro
+          const a = smoothst(0, 0.3, s) * Math.pow(1 - s, 1.1) * 0.33 / Math.sqrt(QL[ql][2]) * self._bd.al * A; // nascono tenui: niente accumulo bianco al centro
           const aqk = (0.35 + 0.65 * (p.aq || 0)) * 0.95 * Math.max(0, 1 - 2.2 * S.tint) * (1 - (S.purp || 0));
           if (aqk > 0.01) { const ca = aquaOf(s); c[0] += (ca[0] - c[0]) * aqk; c[1] += (ca[1] - c[1]) * aqk; c[2] += (ca[2] - c[2]) * aqk; }
           const tfk = (0.15 + 0.85 * (p.tf || 0)) * 0.9 * Math.max(0, 1 - 2.2 * S.tint) * (1 - (S.purp || 0));
           if (tfk > 0.01) { const ct = tiffOf(s); c[0] += (ct[0] - c[0]) * tfk; c[1] += (ct[1] - c[1]) * tfk; c[2] += (ct[2] - c[2]) * tfk; }
+          if (self._bd.deep) { const dk = clamp(Math.hypot((p.x - C.x) / (RB * 0.95), (p.y - C.y + RB * 0.05) / (RB * 1.25)) * 1.25 - 0.45, 0, 1) * self._bd.deep * (1 - (S.purp || 0)) * Math.max(0, 1 - 2 * S.tint); if (dk > 0.01) c = mix3(c, [0, 70, 255], dk); }
           if (S.lobes && S.mode === 'vieni') { const L = S.lobes[S.mst === 'mercurio' && p.ly != null ? p.ly : Math.floor(p.seed) % 3]; blob(vivid(c, 1.55), p.x + L[0], p.y + L[1], r * 0.9, a * 1.15, p.z); }
           else blob(vivid(c, 1.55), p.x, p.y, r, a, p.z);
+        }
+        if (self._bd.heart) {   // cuore di luce che batte
+          const bt = 1 + 0.1 * Math.pow(Math.max(0, Math.sin(time * 5.2)), 6) + 0.07 * Math.pow(Math.max(0, Math.sin(time * 5.2 - 0.9)), 6), hy = C.y - RB * 0.3;
+          blob([90, 225, 255], C.x, hy, RB * 0.78 * bt, 0.55 * A); blob([200, 250, 255], C.x, hy, RB * 0.46 * bt, 0.75 * A); blob([255, 255, 255], C.x, hy, RB * 0.24 * bt, 0.95 * A);
+        }
+        if (self._bd.st) {      // polvere di stelle dentro il corpo
+          for (let i = 0; i < 46; i++) {
+            const u = (h(i * 3.1) + time * (0.05 + 0.07 * h(i * 7.7))) % 1, an = h(i * 1.7) * 6.28 + time * 0.25 * (h(i) - 0.5), rr = Math.sqrt(h(i * 5.3)) * 0.62 * (1 - 0.5 * u);
+            const x = C.x + Math.cos(an) * rr * RB, y = C.y + RB * (0.28 - 1.35 * u) + Math.sin(an) * rr * RB * 0.3, tw = Math.pow(0.5 + 0.5 * Math.sin(time * (2 + 4 * h(i * 9)) + i), 3);
+            const sz = RB * (0.07 + 0.13 * h(i * 2.3)) * (0.5 + tw); blob([170, 235, 255], x, y, sz * 1.5, 0.5 * tw * A); blob([255, 255, 255], x, y, sz * 0.55, (0.35 + tw) * A);
+          }
         }
       } else if (kind === 'candela') {
         // fiamma "a candela": forma liscia e continua, bordo sfumato, cuore luminoso, ondeggia piano
@@ -1872,7 +1895,7 @@ class Component extends DCLogic {
             const wob = (n1(time * 5 + i * 0.35 + Ly[4] * 2) - 0.5) * Reff * 0.9 * sv * sv;
             const rad = Reff * BODY * Ly[1] * prof * fl * (CORPO === 'scintille' ? 0.8 : 1) + 2;
             if (Ly[0] === 'core' && S.nap > 0.05) { blob(c, p.x, p.y, rad * (1 + 0.7 * S.nap), Ly[3] * A * (1 - 0.6 * S.nap), p.z); continue; }   // nel sonno niente macchia chiara al centro
-            blob(c, p.x + p.nx * wob, p.y + p.ny * wob, rad, Ly[3] * (0.55 + 0.45 * (1 - sv)) * headDim * A * (S.lobes && S.mode === 'vieni' ? 1 - 0.8 * S.stir : 1), p.z);
+            blob(c, p.x + p.nx * wob, p.y + p.ny * wob, rad, Ly[3] * self._bd.la[Ly[0] === 'outer' ? 0 : Ly[0] === 'mid' ? 1 : 2] * (0.55 + 0.45 * (1 - sv)) * headDim * A * (S.lobes && S.mode === 'vieni' ? 1 - 0.8 * S.stir : 1), p.z);
           }
         }
         // lingue
@@ -2026,6 +2049,7 @@ class Component extends DCLogic {
           if (e.z <= 0.02) continue;
           e.vis = Math.min(1, (e.z - 0.02) / 0.25);
           e.rw = Math.max(0.3, er * Math.min(1.12, Math.cos(e.L) / Math.cos(self._eyes.sep)));   // di fronte tondi; girandosi si stringono (tridimensionalita')
+          e.vis *= smoothst(0.05, 0.3, e.rw / er);   // l'occhio di taglio sfuma, non resta una lineetta
           // chiusi non spariscono: restano una linea spessa
           const rawH = Math.cos(e.B) / Math.cos(0.06) * ap * (1 - S.squint);
           e.rh = Math.max(er * 0.2, er * rawH * EY.tall);
@@ -2438,6 +2462,7 @@ class Component extends DCLogic {
     quality() { return wisp._q ? wisp._q() : null; },
     // angolo coperto: { on, corner: 'tr'|'tl'|'br'|'bl', w, h (dp), show }
     setZone(z) { wisp._zone = z; },
+    setBody(n) { wisp._bodyN = n; if (wisp._pickBody) wisp._pickBody(n); },
     setEyes(n) { wisp._eyesN = n; if (wisp._pickEyes) wisp._pickEyes(n); },
     setTrail(n) { wisp._trail = n; },
     setSleep(sec) { wisp._sleepAfter = sec; },

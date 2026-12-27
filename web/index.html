@@ -90,7 +90,7 @@
 
 <div id="menu" role="dialog" aria-label="Menu">
   <div class="top">
-    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 26/12 fluido</span></h1>
+    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 26/12 senza bordi</span></h1>
     <button class="primary" id="back">Torna al wisp</button>
   </div>
   <div class="grid">
@@ -133,6 +133,10 @@
         <label class="switch"><input type="checkbox" id="voice-on"><span></span></label>
       </div>
       <div class="row"><span class="label">Microfono</span><span class="status" id="st-mic">Spento</span></div>
+      <div class="row">
+        <span class="label">Scia</span>
+        <div class="seg" id="trail"><button data-v="1">Corta</button><button data-v="2">Media</button><button data-v="3">Lunga</button></div>
+      </div>
       <div class="row"><span class="label">Margine dai bordi<br><span class="hint">la creatura e i suoi effetti restano lontani da barre, X e barretta Home</span></span>
         <div class="seg" id="mrg"><button data-v="0">No</button><button data-v="1">Piccolo</button><button data-v="2">Medio</button><button data-v="3">Grande</button></div>
       </div>
@@ -169,7 +173,7 @@
 
 <script src="lament.js"></script>
 <script src="voice.js?v=5"></script>
-<script src="engine.js?v=9"></script>
+<script src="engine.js?v=12"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -185,6 +189,7 @@
     voice: load('voice', false),       // voce: spenta di base in Safari
     hide: load('hide', false),
     zone: load('zone', { on: false, corner: 'tr' }),
+    trail: load('trail', 2),
     mrg: load('mrg', 2)
   };
 
@@ -209,6 +214,9 @@
   Wisp.config({ grandezza: 1.37 });   // creatura piu' grande (era 5/3, poi -0,3)
   Wisp.start($('cv'));
   Wisp.setHidden(cfg.hide);
+  const applyTrail = () => { Wisp.setTrail(cfg.trail); document.querySelectorAll('#trail button').forEach((b) => b.classList.toggle('on', +b.dataset.v === cfg.trail)); };
+  document.querySelectorAll('#trail button').forEach((b) => { b.onclick = () => { cfg.trail = +b.dataset.v; save('trail', cfg.trail); applyTrail(); }; });
+  applyTrail();
   $('hide-on').checked = !!cfg.hide;
   $('hide-on').onchange = (e) => { cfg.hide = e.target.checked; save('hide', cfg.hide); Wisp.setHidden(cfg.hide); };
   let lastCmd = '', lastAt = 0;

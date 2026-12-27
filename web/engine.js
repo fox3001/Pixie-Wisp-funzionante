@@ -276,6 +276,8 @@ class Component extends DCLogic {
     // ---- stato
     const C = { x: VX, y: 260, vx: 0, vy: 0, tx: VX, ty: 260, timer: 0, sp: 1, turn: 0, pitch: 0, z: 200, vz: 0, tz: 200 };
     const S = { mode: 'normal', t: 0, tint: 0, squint: 0, tint0: 0, sq0: 0, blinks: 0, alpha: 1, blinkIn: rnd(2, 5), blinkT: 0, pulse: 1 };
+    // scia: [durata in secondi, quanto segue la creatura, durata delle fiammelle]
+    const TR = [null, [0.5, 0.9, 1], [0.9, 0.7, 1.35], [1.4, 0.5, 1.7]];
     let trail = [], spine = [], tongues = [], tongueIn = rnd(0.25, 0.75), exp = [], sparks = [];
     // lingue delle fiamme nere degli occhi (posizioni relative all'occhio)
     const eyeTongues = [[], []], eyeTIn = [rnd(0.3, 0.6), rnd(0.3, 0.6)];
@@ -302,7 +304,8 @@ class Component extends DCLogic {
     // nuovo punto da raggiungere, anche in profondita'
     const newTarget = () => {
       for (let k = 0; k < 12; k++) {
-        C.tz = rnd(0, DEPTH);
+        // alterna davanti e fondo, cosi' la profondita' si vede
+        C.tz = Math.random() < 0.7 ? (C.z < DEPTH * 0.45 ? rnd(DEPTH * 0.6, DEPTH) : rnd(0, DEPTH * 0.25)) : rnd(0, DEPTH);
         const rg = rangeAt(C.tz, true);
         C.tx = rnd(rg.x0, Math.max(rg.x0, rg.x1)); C.ty = rnd(rg.y0, Math.max(rg.y0, rg.y1));
         if (!inZone(C.tx, C.ty, C.tz)) break;
@@ -310,7 +313,7 @@ class Component extends DCLogic {
     };
     const smallTarget = () => {
       for (let k = 0; k < 12; k++) {
-        C.tz = clamp(C.z + rnd(-90, 90), 0, DEPTH);
+        C.tz = clamp(C.z + rnd(-220, 220), 0, DEPTH);
         const rg = rangeAt(C.tz, true);
         C.tx = clamp(C.x + rnd(-120, 120), rg.x0, Math.max(rg.x0, rg.x1)); C.ty = clamp(C.y + rnd(-60, 60), rg.y0, Math.max(rg.y0, rg.y1));
         if (!inZone(C.tx, C.ty, C.tz)) break;
@@ -1050,12 +1053,12 @@ class Component extends DCLogic {
         // la scia sale e si spegne da sola (niente urti contro pareti e soffitto)
         // FIAMMA DRITTA: scia e fiammelle seguono la creatura di lato, cosi' il fuoco non si piega
         const ddx = S.lastX == null ? 0 : C.x - S.lastX; S.lastX = C.x;
-        if (Math.abs(ddx) < 80) for (const arr of [trail, tongues, fire]) for (const p of arr) p.x += ddx * 0.9;
+        if (Math.abs(ddx) < 80) for (const arr of [trail, tongues, fire]) for (const p of arr) p.x += ddx * TR[self._trail || 1][1];
         for (const p of trail) {
           // ogni punto della scia resta alla sua profondita' e urta le pareti di quella profondita'
           p.age += dt; p.y -= 150 * dt; p.x += (n1(p.seed + time * 2) - 0.5) * 60 * dt;
         }
-        while (trail.length > 2 && trail[trail.length - 1].age > 0.5) trail.pop();
+        while (trail.length > 2 && trail[trail.length - 1].age > TR[self._trail || 1][0]) trail.pop();
         trail.unshift({ x: C.x, y: C.y, z: C.z, age: 0, seed: Math.random() * 100 });
         spine = computeSpine();
         tongueIn -= dt;
@@ -1207,13 +1210,14 @@ class Component extends DCLogic {
       } else if (kind === 'scintille') {
         // fiamma "viva": centinaia di piccole fiammelle che nascono dal corpo, salgono, si torcono e svaniscono
         if (S.alpha > 0.05) {
-          fireAcc += dts * 560 * (1 + S.tint) * (1 - 0.75 * clamp(S.melt || 0, 0, 1)); // piu' fiammelle, in proporzione alla creatura ingrandita
+          fireAcc += dts * (S.mode === 'normal' ? 560 : 380) * (1 + S.tint) * (1 - 0.75 * clamp(S.melt || 0, 0, 1)); // piu' fiammelle, in proporzione alla creatura ingrandita
           while (fireAcc >= 1) {
             fireAcc -= 1;
             const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * RB * 0.75;
             const bandY = Math.sin(a) * rr * 0.7;
             fire.push({ ly: bandY < -RB * 0.17 ? 0 : bandY > RB * 0.17 ? 2 : 1, aq: smoothst(0.3, 0.55, n1(a * 1.6 + time * 0.9)), tf: smoothst(0.45, 0.7, n1(a * 2.3 - time * 0.6 + 17)), x: C.x + Math.cos(a) * rr, y: C.y + Math.sin(a) * rr * 0.7, z: C.z, vx: -C.vx * 0.03 + (Math.random() - 0.5) * 20, vy: -C.vy * 0.2 - rnd(30, 70), age: 0, life: rnd(0.55, 1.15), r: RB * rnd(0.34, 0.54), seed: Math.random() * 100 });
           }
+          for (const p of fire) if (!p.tr) { p.tr = 1; p.life *= TR[self._trail || 1][2]; }
         }
         let n = 0;
         for (const p of fire) {
@@ -1309,7 +1313,7 @@ class Component extends DCLogic {
     };
 
     // ---- COLPO DI MAGIA: flash bianco + scintille sempre diverse
-    let mfl = 0, msp = [], mq = [], mlast = 0, mdiv = null;
+    let mfl = 0, msp = [], mq = [], mlast = 0;
     const MR = (a, b) => a + Math.random() * (b - a);
     const spr = ['255,255,255', '255,226,150', '150,235,255', '215,180,255'].map((rgb) => {
       const c = document.createElement('canvas'); c.width = c.height = 96; const g = c.getContext('2d');
@@ -1343,10 +1347,10 @@ class Component extends DCLogic {
     self._spell = () => {
       const now = performance.now(); if (mlast && now - mlast < 1000) return; mlast = now;
       mfl = 1; mq = []; self._spells = (self._spells || 0) + 1;
-      const waves = Math.floor(MR(1, 5));
+      const waves = Math.floor(MR(1, 4));
       for (let w = 0; w < waves; w++) {
         const type = Math.floor(MR(0, 5)), dir = MR(0, 7), wide = Math.random() < 0.5 ? MR(0.5, 1.8) : 6.28;
-        const n = Math.floor(MR(8, 48)), spd = MR(0.4, 5), tw = MR(-0.09, 0.09);
+        const n = Math.floor(MR(6, 22)), spd = MR(0.4, 5), tw = MR(-0.09, 0.09);
         const hue = [50, 190, 45, 280, 0][Math.floor(MR(0, 5))], sat = Math.random() < 0.4 ? 0 : 100;
         mq.push({ wait: w * MR(0.09, 0.32), go() {
           for (let i = 0; i < n; i++) msp.push({ type: type, a: dir + MR(-wide / 2, wide / 2), r: MR(0.5, type === 3 ? 2.6 : 1.5),
@@ -1440,11 +1444,6 @@ class Component extends DCLogic {
     };
     self._fxDraw = (dt) => {
       emerge(dt);
-      if (!mdiv && document.body) {
-        mdiv = document.createElement('div');
-        mdiv.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;background:#fff;opacity:0;pointer-events:none;z-index:1';
-        document.body.appendChild(mdiv);
-      }
       const f = dt * 60;
       mq = mq.filter((w) => { w.wait -= dt; if (w.wait <= 0) { w.go(); return false; } return true; });
       msp = msp.filter((p) => p.l > 0);
@@ -1463,9 +1462,23 @@ class Component extends DCLogic {
         else if (p.type === 2) { puff(X, Y, d * 2.6, d * 2.6, 0, al, p.seed); puff(X, Y, d * 0.8, d * 0.8, 0, al, 0); }               // lucciola
         else puff(X + Math.sin(p.seed + p.r * 3) * d, Y, d * 4.5, d * 3, p.a + p.r, al * 0.45, p.seed);                              // sbuffo di fumo
       }
-      if (mfl > 0.01) { ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = 'rgba(255,255,255,' + mfl + ')'; ctx.fillRect(0, 0, cv.width, cv.height); }
+      const W = cv.width, H = cv.height;
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+      if (mfl > 0.01) {
+        // lampo ovale: pieno al centro, si spegne nel nero prima dei bordi (nessun angolo visibile)
+        ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(W / 2, H / 2);
+        const q = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        [[0, 1], [0.3, 0.92], [0.5, 0.65], [0.7, 0.3], [0.85, 0.08], [1, 0]].forEach((k) => q.addColorStop(k[0], 'rgba(255,255,255,' + k[1] * mfl + ')'));
+        ctx.fillStyle = q; ctx.fillRect(-1, -1, 2, 2); ctx.restore();
+      }
+      // scintille, luci e terreno che arrivano al margine sfumano nel nero
+      const m = Math.round(Math.min(W, H) * 0.14);
+      [[0, 0, 0, m, 0, 0, W, m], [0, H, 0, H - m, 0, H - m, W, m], [0, 0, m, 0, 0, 0, m, H], [W, 0, W - m, 0, W - m, 0, m, H]].forEach((e) => {
+        const g = ctx.createLinearGradient(e[0], e[1], e[2], e[3]);
+        g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.35, 'rgba(0,0,0,0.7)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g; ctx.fillRect(e[4], e[5], e[6], e[7]);
+      });
       ctx.restore();
-      if (mdiv) mdiv.style.opacity = mfl > 0.01 ? mfl : 0;
       mfl *= Math.pow(0.86, f);
     };
 
@@ -2118,6 +2131,7 @@ class Component extends DCLogic {
     unlockAudio() { wisp._audio(); },
     // angolo coperto: { on, corner: 'tr'|'tl'|'br'|'bl', w, h (dp), show }
     setZone(z) { wisp._zone = z; },
+    setTrail(n) { wisp._trail = n; },
     setHidden(on) { if (wisp._setHidden) wisp._setHidden(on); else wisp._hidden = !!on; },
     // comandi: crucio, finite (stop), ciao, incendio, gelatina, accio, vieni
     command(cmd) {

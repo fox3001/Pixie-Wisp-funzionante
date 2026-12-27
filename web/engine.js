@@ -193,6 +193,9 @@ class Component extends DCLogic {
     const BODY = 1.15;
     // margine: la parte visibile del bagliore resta dentro; le code piu' tenui sfumano sul bordo
     const M = 0.62 * 1.9 * R * BODY * 1.06 + 4;
+    // disegni degli occhi: distanza, grandezza, altezza sul muso, quanto sono allungati
+    const EYES = [{ sep: 0.62, size: 0.97, up: 0, tall: 1 }, { sep: 0.72, size: 1.16, up: -0.16, tall: 1 }, { sep: 0.72, size: 0.7, up: -0.06, tall: 1.05 }, { sep: 0.6, size: 0.84, up: 0.1, tall: 1.5 }, { sep: 0.46, size: 1, up: 0, tall: 1 }];
+    self._pickEyes = (n) => { self._eyes = EYES[n] || EYES[0]; }; self._pickEyes(self._eyesN || 0);
     // tiene il centro dentro la scatola e rimbalza sui bordi
     // zona in cui puo' stare il centro alla profondita' z (piu' lontano = piu' piccolo = piu' spazio)
     // margine in piu' tutto attorno: la creatura sta in un'area un po' piu' piccola della scena
@@ -208,7 +211,7 @@ class Component extends DCLogic {
         return { x0: VX - VX / s + MC, x1: VX + VX / s - MC, y0: VY - VY / s + MC * 0.95, y1: VY + VY / s - MC * 0.92 };
       }
       // il centro si ferma quando l'AREA DEGLI OCCHI tocca la parete (non il bagliore)
-      const MX = 0.86 * R * Math.sin(Math.min(1.5, 0.46 + 0.95 * Math.abs(C.turn || 0))) + 0.25 * R * 1.15 + 2;
+      const MX = 0.86 * R * Math.sin(Math.min(1.5, self._eyes.sep + 0.95 * Math.abs(C.turn || 0))) + 0.25 * R * 1.15 + 2;
       const MT = 0.36 * R + IN, MB = 0.5 * R + IN;
       return { x0: VX - VX / s + MX + IN, x1: VX + VX / s - MX - IN, y0: VY - VY / s + MT, y1: VY + VY / s - MB };
     };
@@ -319,7 +322,7 @@ class Component extends DCLogic {
     let er0e = 1;
     const eblob = (c, e, dx, dy, r, a) => {
       if (r <= 0.3 || a <= 0.003) return;
-      const kx = Math.max(0.15, Math.min(1, Math.cos(e.L) / Math.cos(0.46)));
+      const kx = Math.max(0.15, Math.min(1, Math.cos(e.L) / Math.cos(self._eyes.sep)));
       // segue SEMPRE la forma dell'occhio: anche quando si chiude (battito, crucio, urto) il bagliore si chiude con lui
       const ky = e.rh != null ? Math.max(0.06, Math.min(1.2, e.rh / er0e)) : Math.max(0.3, Math.min(1.2, Math.cos(e.B) / Math.cos(0.06)));
       a *= 0.25 + 0.75 * Math.min(1, ky);
@@ -1973,14 +1976,14 @@ class Component extends DCLogic {
 
         lightOff('source-over');
         // occhi 3D
-        const Rs = 0.86 * Reff, er = 0.25 * Reff * ES * (S.eyeBig || 1);
+        const Rs = 0.86 * Reff, EY = self._eyes, er = 0.25 * Reff * ES * EY.size * (S.eyeBig || 1);
         er0e = er;
         const ap = S.blinkT > 0 ? Math.abs(Math.cos(Math.PI * (1 - S.blinkT / BL))) : 1;
         // durante il battito si spegne anche l'alone: la chiusura si vede bene
         const apH = 0.25 + 0.75 * ap;
         const eyes = [];
-        [-0.46, 0.46].forEach((lon0, idx) => {
-          const Lg = lon0 + C.turn * 0.95, B = -0.05 - C.pitch * 0.4; // occhi un po' piu' in basso
+        [-EY.sep, EY.sep].forEach((lon0, idx) => {
+          const Lg = lon0 + C.turn * 0.95, B = -0.05 + EY.up - C.pitch * 0.4; // occhi un po' piu' in basso
           const ej = (S.ej && S.ej[idx]) || { x: 0, y: 0 };
           const jx = ej.x, jy = ej.y;
           eyes.push({ idx: idx, x: C.x + Rs * Math.sin(Lg) * Math.cos(B) + jx, y: C.y - Rs * Math.sin(B) + (S.eyeDy || 0) + jy, z: Math.cos(Lg) * Math.cos(B), L: Lg, B: B });
@@ -2021,10 +2024,10 @@ class Component extends DCLogic {
         for (const e of eyes) {
           if (e.z <= 0.02) continue;
           e.vis = Math.min(1, (e.z - 0.02) / 0.25);
-          e.rw = Math.max(0.3, er * Math.cos(e.L) / Math.cos(0.46));
+          e.rw = Math.max(0.3, er * Math.cos(e.L) / Math.cos(self._eyes.sep));
           // chiusi non spariscono: restano una linea spessa
           const rawH = Math.cos(e.B) / Math.cos(0.06) * ap * (1 - S.squint);
-          e.rh = Math.max(er * 0.2, er * rawH);
+          e.rh = Math.max(er * 0.2, er * rawH * EY.tall);
           // quanto e' chiuso: da 0 (aperto) a 1 (chiuso -> resta solo la pennellata delle ciglia)
           e.cl = Math.max(0, Math.min(1, (0.42 - rawH) / 0.27));
           ctx.globalCompositeOperation = 'lighter';
@@ -2434,6 +2437,7 @@ class Component extends DCLogic {
     quality() { return wisp._q ? wisp._q() : null; },
     // angolo coperto: { on, corner: 'tr'|'tl'|'br'|'bl', w, h (dp), show }
     setZone(z) { wisp._zone = z; },
+    setEyes(n) { wisp._eyesN = n; if (wisp._pickEyes) wisp._pickEyes(n); },
     setTrail(n) { wisp._trail = n; },
     setSleep(sec) { wisp._sleepAfter = sec; },
     sleepNow() { if (wisp._sleepNow) wisp._sleepNow(); },

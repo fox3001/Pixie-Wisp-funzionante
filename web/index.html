@@ -105,7 +105,7 @@
 
 <div id="menu" role="dialog" aria-label="Menu">
   <div class="top">
-    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 scena 3</span></h1>
+    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 occhi</span></h1>
     <button class="primary" id="back">Torna al wisp</button>
   </div>
   <div class="grid">
@@ -117,6 +117,9 @@
       <div class="row">
         <span class="label">Creatura nascosta<br><span class="hint">lo schermo resta nero finché non dici «Expecto Fatuus» (tasto 8)</span></span>
         <label class="switch"><input type="checkbox" id="hide-on"><span></span></label>
+      </div>
+      <div class="row"><span class="label">Occhi</span>
+        <div class="seg" id="eyes"><button data-v="0">Base</button><button data-v="1">Cucciolo</button><button data-v="2">Topolino</button><button data-v="3">Spiritello</button></div>
       </div>
       <div class="row">
         <span class="label">Si addormenta dopo<br><span class="hint">minuti senza comandi né voci. Lo svegliano «Piwo», «Ciao», le voci o un battimani; un incantesimo parte subito</span></span>
@@ -225,7 +228,7 @@
 <script src="lament.js"></script>
 <script src="voice.js?v=17"></script>
 <script src="orecchio.js?v=4"></script>
-<script src="engine.js?v=22"></script>
+<script src="engine.js?v=23"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -248,6 +251,7 @@
     off: load('off', {}),
     trail: load('trail', 2),
     sleep: load('sleep', 60),
+    eyes: load('eyes', 0),
     clap: load('clap', true),
     full: load('full', true),          // schermo intero da solo, al primo tocco
     mrg: load('mrg', 2)
@@ -289,6 +293,9 @@
   $('hide-now').onclick = () => { closeMenu(); run('nascondi'); };
   $('clap-on').checked = !!cfg.clap; $('clap-on').onchange = (e) => { cfg.clap = e.target.checked; save('clap', cfg.clap); };
   applySleep();
+  const applyEyes = () => { Wisp.setEyes(cfg.eyes); document.querySelectorAll('#eyes button').forEach((b) => b.classList.toggle('on', +b.dataset.v === cfg.eyes)); };
+  document.querySelectorAll('#eyes button').forEach((b) => { b.onclick = () => { cfg.eyes = +b.dataset.v; save('eyes', cfg.eyes); applyEyes(); }; });
+  applyEyes();
   $('hide-on').checked = !!cfg.hide;
   $('hide-on').onchange = (e) => { cfg.hide = e.target.checked; save('hide', cfg.hide); Wisp.setHidden(cfg.hide); };
   let lastCmd = '', lastAt = 0, finiteAt = 0, pend = null;

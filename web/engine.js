@@ -1358,48 +1358,65 @@ class Component extends DCLogic {
     };
     // ---- EXPECTO FATUUS: creatura nascosta che poi esce piano piano dal terreno
     const WAIT = 1.5, RISE = 4, APP = WAIT + RISE + 0.5;   // prima le stelline, poi la salita
-    let apT = -1, buf = null;
+    let apT = -1, apStart = 0, buf = null;
+    // suono dell'apparizione: soffio che sale + campanellini
+    const chime = () => {
+      try {
+        const ac = self._ac; if (!ac) return; const t = ac.currentTime;
+        const note = (f0, f1, at, dur, vol, type) => {
+          const o = ac.createOscillator(), g = ac.createGain(); o.type = type || 'sine';
+          o.frequency.setValueAtTime(f0, t + at); o.frequency.exponentialRampToValueAtTime(f1, t + at + dur);
+          g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(vol, t + at + Math.min(dur * 0.4, 1.5));
+          g.gain.exponentialRampToValueAtTime(0.0001, t + at + dur);
+          o.connect(g); g.connect(ac.destination); o.start(t + at); o.stop(t + at + dur + 0.05);
+        };
+        note(110, 440, 0, 5.8, 0.12, 'triangle'); note(220, 660, 0.4, 5.4, 0.08); note(331, 990, 1.5, 4.3, 0.05);
+        const sc = [1047, 1319, 1568, 1760, 2093, 2637];
+        for (let i = 0; i < 26; i++) { const f = sc[Math.floor(Math.random() * sc.length)]; note(f, f, 0.2 + i * 0.21 + Math.random() * 0.12, 0.5, 0.02 + 0.03 * (i / 26)); }
+      } catch (e) {}
+    };
     self._setHidden = (on) => { self._hidden = !!on; apT = -1; };
-    self._appear = () => { if (!self._hidden || apT >= 0) return false; apT = 0; mfl = 1; msp = []; mq = []; return true; };
+    self._appear = () => { if (!self._hidden || apT >= 0) return false; apT = 0; apStart = performance.now(); mfl = 1; msp = []; mq = []; chime(); return true; };
     const emerge = (dt) => {
       if (!self._hidden) return;
       // tenuta ferma al centro finche' e' nascosta o sta uscendo
       C.x = C.tx = VX; C.y = C.ty = VY; C.z = C.tz = 150; C.vx = C.vy = C.vz = 0; C.turnT = 0; C.pitchT = 0; Bh.kind = 'face'; Bh.t = 0;
       const W = cv.width, H = cv.height;
       if (apT < 0) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.restore(); return; }
-      apT += dt;
+      apT = (performance.now() - apStart) / 1000;   // tempo reale: non rallenta se cala la fluidita'
       const sm = (v) => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
       const lit = sm(apT / 2), u = sm((apT - WAIT) / RISE), loose = 1 - u;
       const U = R * scaleAt(C.z) * view.s, X = view.ox + VX * view.s, Y = view.oy + VY * view.s;
       const floor = Math.min(H - 0.5 * U, Y + 2 * U), stretch = 1 + 0.55 * loose, thin = 1 - 0.45 * loose;
       const off = loose * (floor - Y + 4 * U * stretch);
       if (u < 1) {
-        // si copia solo la zona di Piwo, a risoluzione ridotta: molto piu' leggero
-        const hw = 3.6 * U, hh = 4.2 * U, Q = 1, bw = Math.ceil(2 * hw * Q), bh = Math.ceil(2 * hh * Q);
+        // UN solo disegno per fotogramma (niente fettine, quindi niente righe): la luce cresce dal terreno
+        const hw = Math.min(3.4 * U, X, W - X), hh = Math.min(3.8 * U, Y, H - Y), Q = 0.6;
+        const bw = Math.ceil(2 * hw * Q), bh = Math.ceil(2 * hh * Q);
         if (!buf) buf = document.createElement('canvas');
         if (buf.width !== bw || buf.height !== bh) { buf.width = bw; buf.height = bh; }
         const b = buf.getContext('2d');
-        b.imageSmoothingEnabled = true; b.imageSmoothingQuality = 'high';
+        const sx = 0.3 + 0.7 * u, sy = 0.08 + 0.92 * u, cy = floor + (Y - floor) * u;
         b.globalCompositeOperation = 'source-over'; b.clearRect(0, 0, bw, bh);
         b.drawImage(cv, X - hw, Y - hh, 2 * hw, 2 * hh, 0, 0, bw, bh);
-        // contorno sfumato: nessun rettangolo nero attorno alla luce
         b.globalCompositeOperation = 'destination-in'; b.save(); b.translate(bw / 2, bh / 2); b.scale(bw / 2, bh / 2);
-        const m = b.createRadialGradient(0, 0, 0.55, 0, 0, 1);
+        const m = b.createRadialGradient(0, 0, 0.5, 0, 0, 1);
         m.addColorStop(0, '#000'); m.addColorStop(1, 'rgba(0,0,0,0)'); b.fillStyle = m; b.fillRect(-1, -1, 2, 2); b.restore();
-        ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-        ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+        // dissolvenza morbida nel terreno
+        const yb = (dy) => ((dy - cy) / (2 * hh * sy) + 0.5) * bh;
+        const y0 = yb(floor - 0.6 * U), y1 = Math.max(y0 + 1, yb(floor + 0.5 * U));
+        const fg = b.createLinearGradient(0, y0, 0, y1);
+        fg.addColorStop(0, 'rgba(0,0,0,0)'); fg.addColorStop(1, 'rgba(0,0,0,' + loose + ')');
+        b.globalCompositeOperation = 'destination-out'; b.fillStyle = fg; b.fillRect(0, y0, bw, Math.max(0, bh - y0));
+        ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
         if (apT > WAIT) {
-          const N = Math.min(110, Math.ceil(bh / 4)), st = bh / N, dst = 2 * hh / N, rise = Math.min(1, 0.25 + u * 1.5);
-          for (let i = 0; i < N; i++) {
-            const q = (-hh + i * dst) / U;
-            const dy = Y + off + q * U * stretch;
-            const fade = Math.max(0, Math.min(1, (floor - dy) / (0.9 * U) + u * u * u));   // si dissolve nel terreno, senza taglio
-            if (fade <= 0 || dy > H) continue;
-            const wx = (Math.sin(q * 1.8 - apT * 5) * 0.6 + Math.sin(q * 4.4 + apT * 7) * 0.22) * U * loose;
-            const pinch = thin * (1 + 0.25 * loose * Math.sin(q * 2.8 - apT * 6));
-            ctx.globalAlpha = rise * fade;
-            ctx.drawImage(buf, 0, i * st, bw, st, X - hw * pinch + wx, dy, 2 * hw * pinch, dst * stretch + 0.8);
-          }
+          const sway = Math.sin(apT * 3.1) * 0.16 * loose, breath = 1 + Math.sin(apT * 5.3) * 0.07 * loose;
+          ctx.globalAlpha = sm(u * 2.5);
+          ctx.setTransform(sx * breath, 0, sway, sy, X, cy);
+          ctx.drawImage(buf, -hw, -hh, 2 * hw, 2 * hh);
+          if (Math.random() < loose * 0.35) msp.push({ type: 4, a: -Math.PI / 2 + MR(-0.9, 0.9), r: MR(0.3, 1.4), v: MR(0.006, 0.018), tw: 0,
+            s: MR(0.3, 0.55), l: 1, amp: 0.8, dec: 0.02, wait: 0, c: 'hsla(195,100%,80%,' });
         }
         ctx.restore();
       }
@@ -1454,7 +1471,7 @@ class Component extends DCLogic {
 
     // ---- draw(): disegno
     const draw = () => {
-      const dpr = Math.min(1.5, window.devicePixelRatio || 1); // 1.5: fluido anche sui telefoni
+      const dpr = Math.min(self._q || 1.25, window.devicePixelRatio || 1); // 1.5: fluido anche sui telefoni
       const rect = cv.getBoundingClientRect();
       const cssW = Math.max(cv.clientWidth, rect.width), cssH = Math.max(cv.clientHeight, rect.height);
       if (!cssW || !cssH) return;
@@ -2075,11 +2092,13 @@ class Component extends DCLogic {
       }
     };
 
-    let last = performance.now();
+    let last = performance.now(), slow = 0;
     const loop = (now) => {
       if (!self._cv) { self._raf = null; return; }
       self._raf = requestAnimationFrame(loop);
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+      slow = dt > 0.022 ? slow + 1 : Math.max(0, slow - 1);
+      if (slow > 45) { self._q = Math.max(0.85, (self._q || 1.25) - 0.2); slow = 0; }
       step(dt);
       draw();
       self._fxDraw(dt);

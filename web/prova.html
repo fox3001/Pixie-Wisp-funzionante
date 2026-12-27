@@ -104,7 +104,7 @@
 
 <div id="menu" role="dialog" aria-label="Menu">
   <div class="top">
-    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 occhi · PROVA</span></h1>
+    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 occhi 2 · PROVA</span></h1>
     <button class="primary" id="back">Torna al wisp</button>
   </div>
   <div class="grid">
@@ -1063,7 +1063,7 @@ class Component extends DCLogic {
     const Bh = { kind: 'face', t: 0, dur: 1.5, next: 0 };
     // ---- CARATTERE: come un topolino nella sua gabbietta. Velocita' sempre diverse, corse a scatti con fermate secche,
     // angoli da annusare, corse in fondo, momenti immobili in allerta; se intorno c'e' silenzio si addormenta.
-    let lastAct = 0, talk = 0, listenAt = -99, noiseAt = -99;
+    let lastAct = 0, talk = 0, listenAt = -99, noiseAt = -99, wantNap = -99;   // wantNap: «Fallo dormire» premuto durante un incantesimo, si esegue appena finisce
     self._sleepAfter = self._sleepAfter == null ? 60 : self._sleepAfter;
     const act = () => { lastAct = time; };
     const setKind = (k, dur) => { Bh.kind = k; Bh.t = 0; Bh.dur = dur; Bh.ph = 0; Bh.next = 0; Bh.zk = 1; Bh.back = 0; Bh.pause = 0; Bh.leg = 0; Bh.deep = 0; S.squint = 0; S.browT = 0; S.eyeBigT = 1; C.shx = 0; C.shy = 0; };
@@ -1106,7 +1106,7 @@ class Component extends DCLogic {
       C.vx *= 0.2; C.vy *= 0.2; C.tx = VX + (C.x - VX) * 0.45; C.ty = VY + (C.y - VY) * 0.4; C.tz = C.z; Bh.z1 = Math.max(0, Math.min(C.z - DEPTH * 0.3, DEPTH * 0.12));
     };
     const calm = () => S.mode === 'normal' && !self._hidden && thr < 0 && !pre;
-    self._act = () => { act(); talk = 0; };
+    self._act = () => { act(); talk = 0; wantNap = -99; };
     self._call = () => { if (!calm()) return; act(); if (Bh.kind === 'sleep' || Bh.kind === 'wake') { if (Bh.kind === 'sleep') startWake('piwo'); else Bh.why = 'piwo'; } else if (Bh.kind !== 'called') enterCalled(); };
     // qualcuno sta parlando (un decimo di secondo di parole che non sono comandi)
     self._talkTick = () => { act(); talk = Math.min(6, talk + 0.1); if (calm() && Bh.kind === 'sleep' && !Bh.deep && talk > 0.45) startWake('noise'); };
@@ -1119,7 +1119,7 @@ class Component extends DCLogic {
       if (performance.now() - (self._sndAt || -9999) < 1300 || !calm() || time - noiseAt < 4) return;
       noiseAt = time; act(); if (Bh.kind === 'sleep') startWake('noise'); else if (Bh.kind !== 'wake') enterScared();
     };
-    self._sleepNow = () => { if (calm() && Bh.kind !== 'sleep') { goSleep(); } if (Bh.kind === 'sleep') { Bh.deep = 1; Bh.dur = 1e9; } };   // sonno a comando: le chiacchiere non lo svegliano
+    self._sleepNow = () => { if (!calm()) { wantNap = time; return; } wantNap = -99; if (calm() && Bh.kind !== 'sleep') { goSleep(); } if (Bh.kind === 'sleep') { Bh.deep = 1; Bh.dur = 1e9; } };   // sonno a comando: le chiacchiere non lo svegliano
     self._life = () => Bh.kind;
     const LIFE = { scurry: 1, corner: 1, freeze: 1, sleep: 1, wake: 1, called: 1, listen: 1, scared: 1 };
     const runTo = (dt) => {
@@ -1400,6 +1400,7 @@ class Component extends DCLogic {
         Bh.t += dt;
         const dx = C.tx - C.x, dy = C.ty - C.y, d = Math.max(1, Math.hypot(dx, dy));
         talk = Math.max(0, talk - dt * 0.35);
+        if (wantNap > 0 && calm()) { if (time - wantNap < 15) self._sleepNow(); wantNap = -99; }
         if (talk > 2.1 && time - listenAt > (Bh.rest || 6) && calm() && /drift|scurry|look|corner|freeze|aim|go|dash|face|behind/.test(Bh.kind)) {
           setKind('listen', rnd(8, 17)); Bh.next = rnd(0.6, 1.8); Bh.tl = 0; Bh.rest = rnd(4, 10); C.tz = rnd(0, DEPTH * 0.12); Bh.zk = 2.2; C.tx = VX + (C.x - VX) * 0.5; C.ty = VY + rnd(-10, 25);
         }

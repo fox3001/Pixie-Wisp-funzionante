@@ -36,8 +36,10 @@
   html.film-mode #cv { left: 0; top: 0; width: 100vw; height: 100vh; height: 100dvh; }
   html.film-mode { --mt: 0px; --mb: 0px; --ms: 0px; }
   /* Elemento di focus invisibile: mantiene attivo il destinatario dei tasti HID Bluetooth. */
-  #key-capture { position: fixed; left: -100px; top: 0; width: 1px; height: 1px; opacity: 0;
-                 pointer-events: none; overflow: hidden; }
+  /* e' una vera casella di testo (invisibile): su iPad alcuni telecomandi mandano i tasti solo se ce n'e' una attiva */
+  #key-capture, #key-plain { position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; margin: 0;
+                 font-size: 16px; color: transparent; background: transparent; caret-color: transparent; outline: none;
+                 pointer-events: none; overflow: hidden; z-index: -1; }
 
   /* avvio: Safari vuole un tocco prima di far suonare qualcosa */
   #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #000; z-index: 5; }
@@ -92,13 +94,14 @@
 </head>
 <body>
 <canvas id="cv"></canvas>
-<div id="key-capture" tabindex="-1" aria-hidden="true"></div>
+<input id="key-capture" type="text" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" tabindex="-1" aria-hidden="true">
+<div id="key-plain" tabindex="-1" aria-hidden="true"></div>
 
 <div id="start"><button class="primary" id="go">Tocca per iniziare</button></div>
 
 <div id="menu" role="dialog" aria-label="Menu">
   <div class="top">
-    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 26/12 microfono</span></h1>
+    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 spettacolo</span></h1>
     <button class="primary" id="back">Torna al wisp</button>
   </div>
   <div class="grid">
@@ -112,10 +115,11 @@
         <label class="switch"><input type="checkbox" id="hide-on"><span></span></label>
       </div>
       <div class="row"><span class="label">Schermo sempre acceso</span><span class="status" id="st-wake">…</span></div>
+      <div class="row"><span class="label">Fluidità</span><span class="status" id="st-fps">…</span></div>
       <div class="row"><span class="label">Schermo intero<br><span class="hint" id="fs-why"></span></span><span class="status" id="st-full">…</span></div>
       <div class="row"><button id="full-btn">Vai a schermo intero</button></div>
       <div class="row"><button id="film-btn">Modalità film</button></div>
-      <p class="hint">Modalità film: ingrandisce la creatura senza aprire il lettore video dell'iPad. Il telecomando Bluetooth continua a funzionare perché la pagina resta attiva.</p>
+      <p class="hint">Modalità film: Piwo occupa tutta la pagina, senza lo schermo intero dell'iPad e senza la X. Rende al massimo se apri Piwo dall'icona sulla Home.</p>
     </div>
 
     <div class="card">
@@ -127,12 +131,16 @@
     <div class="card">
       <h2>Telecomando Bluetooth</h2>
       <div class="row">
-        <span class="label">Usa un telecomando<br><span class="hint">una tastiera Bluetooth o un telefono Android con l'app Pixie Remote (tasti da 1 a 8 già assegnati). Si collega da Impostazioni → Bluetooth</span></span>
+        <span class="label">Usa un telecomando<br><span class="hint">una tastiera Bluetooth o un telefono Android con l'app Pixie Remote (tasti da 1 a 9 già assegnati). Si collega da Impostazioni → Bluetooth</span></span>
         <label class="switch"><input type="checkbox" id="remote-on"><span></span></label>
       </div>
       <p class="hint" id="lastkey">Ultimo tasto ricevuto: nessuno (premi un tasto del telecomando con questo menu aperto)</p>
       <div id="remote-box">
         <div id="map"></div>
+        <div class="row">
+          <span class="label">Casella invisibile per i tasti<br><span class="hint">aiuta il telecomando a tutto schermo e in Modalità film. Spegnila solo se in basso compare una barra con delle scritte</span></span>
+          <label class="switch"><input type="checkbox" id="keybox-on"><span></span></label>
+        </div>
         <p class="hint">Premi «Assegna tasto» e poi il tasto del telecomando che deve far partire l'azione.</p>
       </div>
     </div>
@@ -144,6 +152,14 @@
         <label class="switch"><input type="checkbox" id="voice-on"><span></span></label>
       </div>
       <div class="row"><span class="label">Microfono</span><span class="status" id="st-mic">Spento</span></div>
+      <p class="hint" id="mic-note" style="display:none">Hai aperto Piwo dall'icona sulla Home: qui l'iPad può non concedere l'ascolto della voce. Se il microfono non parte, usa il telecomando oppure apri la pagina in Chrome.</p>
+      <p class="hint" id="heard">Ultima frase sentita: nessuna</p>
+      <div class="row">
+        <span class="label">Modo di ascolto<br><span class="hint">se l'ascolto si blocca, prova l'altro</span></span>
+        <div class="seg" id="vmode"><button data-v="c">Continuo</button><button data-v="f">A frasi</button></div>
+      </div>
+      <div class="row"><button id="mic-restart">Riavvia il microfono</button></div>
+      <div class="row"><span class="label">Suoni</span><span class="status" id="st-audio">…</span><button class="small" id="snd-test">Prova suono</button></div>
       <div class="row">
         <span class="label">Scia</span>
         <div class="seg" id="trail"><button data-v="1">Corta</button><button data-v="2">Media</button><button data-v="3">Lunga</button></div>
@@ -168,6 +184,7 @@
       <ol class="hint">
         <li>Al primo tocco la pagina va a <b>schermo intero</b>: spariscono la barra di Safari e l'ora/batteria. Se ricompaiono, basta un tocco sullo schermo.</li>
         <li>Il pallino arancione compare solo con il microfono acceso: per il box usa il telecomando e lascia spento «Microfono».</li>
+        <li>Impostazioni → Batteria → <b>Risparmio energetico</b>: spento, altrimenti l'animazione va a scatti.</li>
         <li>Collega la cassa Bluetooth e alza il volume.</li>
         <li>Centro di Controllo: <b>Non disturbare</b> acceso e <b>blocco rotazione</b> in orizzontale.</li>
         <li>Impostazioni → Schermo e luminosità → Blocco automatico: <b>Mai</b>.</li>
@@ -183,8 +200,8 @@
 </div>
 
 <script src="lament.js"></script>
-<script src="voice.js?v=15"></script>
-<script src="engine.js?v=15"></script>
+<script src="voice.js?v=16"></script>
+<script src="engine.js?v=16"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -194,7 +211,9 @@
   const load = (k, d) => { try { const v = localStorage.getItem('pw-' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
   const save = (k, v) => { try { localStorage.setItem('pw-' + k, JSON.stringify(v)); } catch (e) {} };
   const cfg = {
-    remote: load('remote', false),     // telecomando: SOLO se attivato
+    remote: load('remote', true),      // telecomando: acceso (dall'icona sulla Home le impostazioni ripartono da zero)
+    keybox: load('keybox', true),      // casella di testo invisibile per ricevere i tasti
+    vmode: load('vmode', 'c'),         // ascolto: 'c' continuo, 'f' a frasi
     // tasto -> { action, name }. 1, 2, 3 gia' assegnati: sono i tasti che manda l'app Pixie Remote
     keys: load('keys', {}),
     voice: load('voice', false),       // voce: spenta di base in Safari
@@ -231,12 +250,24 @@
   applyTrail();
   $('hide-on').checked = !!cfg.hide;
   $('hide-on').onchange = (e) => { cfg.hide = e.target.checked; save('hide', cfg.hide); Wisp.setHidden(cfg.hide); };
-  let lastCmd = '', lastAt = 0;
+  let lastCmd = '', lastAt = 0, finiteAt = 0, pend = null;
+  const standalone = !!navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
   const run = (cmd) => {
     const now = Date.now();
     if (cmd === lastCmd && now - lastAt < 1500) return;
     if (cfg.off[cmd]) return;   // incantesimo disattivato dal menu
     lastCmd = cmd; lastAt = now;
+    clearInterval(pend); pend = null;
+    if (cmd === 'finite') finiteAt = now;
+    else if (now - finiteAt < 4000 && Wisp.mode() !== 'normal') {
+      // subito dopo «Finite» aspetta che Piwo sia tornato normale, invece di perdere il comando
+      pend = setInterval(() => {
+        const ok = Wisp.mode() === 'normal';
+        if (ok || Date.now() - now > 7000) { clearInterval(pend); pend = null; }
+        if (ok) Wisp.command(cmd);
+      }, 80);
+      return;
+    }
     Wisp.command(cmd);
   };
 
@@ -246,7 +277,23 @@
     try { if ('wakeLock' in navigator && !wake && document.visibilityState === 'visible') { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } } catch (e) { wake = null; }
     status();
   };
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { keepAwake(); Wisp.resume(); if (cfg.voice) startVoice(); } else Wisp.pause(); });
+  let wasHidden = false;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') { keepAwake(); Wisp.resume(); if (started) backFromPause(); }
+    else { wasHidden = true; Wisp.pause(); }
+  });
+  // ---- suoni. Con il microfono spento l'audio e' "da lettore musicale": si sente anche con l'iPad in muto
+  const audioMode = () => { try { if (navigator.audioSession) navigator.audioSession.type = cfg.voice ? 'auto' : 'playback'; } catch (e) {} };
+  // ogni tocco o tasto ricontrolla l'audio; al primo dopo una pausa lo rifa' da capo (su iPad puo' restare muto)
+  const wakeAudio = () => {
+    if (!started) return;
+    if (wasHidden) { wasHidden = false; Wisp.unlockAudio(true); }
+    else if (Wisp.audioState() !== 'running') Wisp.unlockAudio();
+  };
+  // un tocco sullo schermo riprova subito il microfono se e' fermo
+  window.addEventListener('touchend', () => { if (started && cfg.voice && !rec) { fails = 0; later(150); } }, true);
+  for (const n of ['touchend', 'click', 'keydown']) window.addEventListener(n, wakeAudio, true);
+  let started = false;
 
   // ---- avvio: un tocco sblocca l'audio
   // ---- schermo intero: su iPad nasconde la barra di Safari (indirizzo, pulsanti) e la barra di stato.
@@ -288,18 +335,22 @@
     closeMenu();
     // In modalità film non chiedere il fullscreen nativo: la X è un controllo
     // del browser/iPadOS e non può essere nascosta dalla pagina.
-    focusKeyCapture();
+    refocus();
     status();
   };
   const focusKeyCapture = () => {
-    // Non sottrarre il focus ai controlli del menu, salvo quando si sta assegnando un tasto.
-    if (isOpen() && !learning) return;
-    const target = $('key-capture');
+    if (!started) return;
+    const target = $(cfg.keybox ? 'key-capture' : 'key-plain');
     if (document.activeElement !== target) {
       try { target.focus({ preventScroll: true }); } catch (e) { try { target.focus(); } catch (_) {} }
     }
   };
+  // dopo un cambio di schermo l'iPad "stacca" la tastiera: si riprova piu' volte
+  const refocus = () => { focusKeyCapture(); for (const t of [60, 350, 900, 1800]) setTimeout(focusKeyCapture, t); };
+  $('key-capture').addEventListener('blur', () => { if (document.visibilityState === 'visible') setTimeout(focusKeyCapture, 30); });
+  setInterval(() => { if (started && document.visibilityState === 'visible') focusKeyCapture(); }, 1500);
   $('go').onclick = () => {
+    started = true; wasHidden = false; audioMode();
     Wisp.unlockAudio();
     $('start').remove();
     focusKeyCapture();
@@ -313,19 +364,20 @@
   const openMenu = () => { menu.classList.add('open'); status(); renderMap(); };
   const closeMenu = () => { menu.classList.remove('open'); stopLearn(); focusKeyCapture(); };
   let tapT = 0, tapX = 0, tapY = 0;
-  $('cv').addEventListener('click', () => { if (!filmMode) goFull(); });
+  // (dall'icona sulla Home lo schermo e' gia' libero: lo schermo intero dell'iPad aggiungerebbe solo la X)
+  $('cv').addEventListener('click', () => { if (!isOpen()) autoFull(); refocus(); });
   $('cv').addEventListener('pointerdown', (e) => {
-    Wisp.unlockAudio();
     focusKeyCapture();
     const now = performance.now();
     if (now - tapT < 350 && Math.hypot(e.clientX - tapX, e.clientY - tapY) < 60) { tapT = 0; openMenu(); return; }
     tapT = now; tapX = e.clientX; tapY = e.clientY;
   });
-  $('back').onclick = () => { closeMenu(); goFull(); };
-  $('full-btn').onclick = () => { closeMenu(); goFull(); };
+  const autoFull = () => { if (!filmMode && !standalone) goFull(); };
+  $('back').onclick = () => { closeMenu(); autoFull(); refocus(); };
+  $('full-btn').onclick = () => { if (filmMode) film(); closeMenu(); goFull(); refocus(); };
   $('film-btn').onclick = film;
-  document.addEventListener('fullscreenchange', () => { status(); focusKeyCapture(); });
-  document.addEventListener('webkitfullscreenchange', () => { status(); focusKeyCapture(); });
+  document.addEventListener('fullscreenchange', () => { status(); refocus(); });
+  document.addEventListener('webkitfullscreenchange', () => { status(); refocus(); });
   window.addEventListener('focus', focusKeyCapture);
   window.addEventListener('pageshow', focusKeyCapture);
   document.addEventListener('visibilitychange', () => {
@@ -365,7 +417,17 @@
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
     // Alcune tastiere HID su iPad espongono il carattere ma non KeyboardEvent.code.
-    const code = e.code || (/^[0-9]$/.test(e.key) ? 'Digit' + e.key : e.key);
+    let code = e.code && e.code !== 'Unidentified' ? e.code : (/^[0-9]$/.test(e.key) ? 'Digit' + e.key : e.key);
+    if (/^[0-9]$/.test(e.key) && !cfg.keys[code]) code = 'Digit' + e.key;   // tastierino numerico o altra disposizione
+    onKey(e, code);
+  }, true); // capture: intercetta i tasti anche se il focus è su un elemento interno
+  // riserva: il numero arriva come testo nella casella invisibile, senza l'evento del tasto
+  $('key-capture').addEventListener('input', (e) => {
+    const v = $('key-capture').value; $('key-capture').value = '';
+    const m = /[0-9](?=[^0-9]*$)/.exec(v);
+    if (m) onKey({ key: m[0], code: 'Digit' + m[0], preventDefault() {} }, 'Digit' + m[0]);
+  });
+  const onKey = (e, code) => {
     $('lastkey').textContent = 'Ultimo tasto ricevuto: ' + keyName(e) + ' (' + code + ') alle ' + new Date().toLocaleTimeString('it-IT');
     if (learning) {
       e.preventDefault();
@@ -375,7 +437,7 @@
     if (!cfg.remote) return;
     const k = cfg.keys[code];
     if (k && !isOpen()) { e.preventDefault(); lastCmd = ''; run(k.action); }
-  }, true); // capture: intercetta i tasti anche se il focus è su un elemento interno
+  };
   const renderMap = () => {
     const box = $('map'); box.innerHTML = '';
     for (const [act, label] of ACTIONS) {
@@ -394,47 +456,83 @@
     }
     $('remote-box').classList.toggle('off', !cfg.remote);
   };
+  $('keybox-on').checked = !!cfg.keybox;
+  $('keybox-on').onchange = (e) => { cfg.keybox = e.target.checked; save('keybox', cfg.keybox); };
   $('remote-on').checked = !!cfg.remote;
   $('remote-on').onchange = (e) => { cfg.remote = e.target.checked; save('remote', cfg.remote); renderMap(); };
 
   // ---- voce (Safari: webkitSpeechRecognition)
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let rec = null, micState = 'off', restartT = null, heardAt = 0;
+  // Regola d'oro: mai interrompere l'ascolto di forza (abort) mentre funziona. Su alcuni iPadOS, dopo
+  // un'interruzione forzata, il microfono resta "sordo". Si aspetta che la sessione finisca da sola e se ne apre un'altra.
+  let rec = null, micState = 'off', restartT = null, aliveAt = 0, startAt = 0, fails = 0, quiet = 75000, stopping = 0;
+  const later = (ms) => { clearTimeout(restartT); restartT = setTimeout(startVoice, ms); };
   const startVoice = () => {
+    clearTimeout(restartT);
     if (!SR) { micState = 'none'; status(); return; }
-    if (rec) return;
-    try {
-      rec = new SR(); heardAt = Date.now();
-      const me = rec;   // ignora gli eventi di una sessione gia' sostituita
-      rec.lang = 'it-IT'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 3;
-      rec.onresult = (ev) => {
-        if (rec !== me) return; heardAt = Date.now();
-        for (let i = ev.resultIndex; i < ev.results.length; i++) {
-          const r = ev.results[i];
-          for (let j = 0; j < r.length; j++) { const cmd = VoiceMatch.checkText(r[j].transcript); if (cmd) { run(cmd); return; } }
+    if (rec || !cfg.voice || document.visibilityState !== 'visible') return;
+    audioMode();
+    const me = new SR(), follow = new VoiceMatch.Follower();
+    rec = me; startAt = aliveAt = Date.now(); stopping = 0;
+    me.lang = 'it-IT'; me.continuous = cfg.vmode !== 'f'; me.interimResults = true; me.maxAlternatives = 3;
+    me.onresult = (ev) => {
+      if (rec !== me) return;
+      aliveAt = Date.now(); fails = 0; quiet = 75000;
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const r = ev.results[i];
+        if (r[0]) $('heard').textContent = 'Ultima frase sentita: «' + r[0].transcript.slice(-90) + '» alle ' + new Date().toLocaleTimeString('it-IT');
+        // la prima versione della frase in cui si riconosce un comando
+        for (let j = 0; j < r.length; j++) {
+          if (!VoiceMatch.commands(r[j].transcript).length) continue;
+          for (const cmd of follow.push(i, r[j].transcript)) run(cmd);
+          break;
         }
-      };
-      rec.onstart = () => { micState = 'on'; status(); };
-      rec.onerror = (ev) => { if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') { micState = 'denied'; cfg.voice = false; } status(); };
-      rec.onend = () => {
-        if (rec !== me) return;
-        rec = null;
-        if (micState === 'on') micState = 'off';
-        if (cfg.voice) { clearTimeout(restartT); restartT = setTimeout(startVoice, 300); }  // riparte da solo
-        status();
-      };
-      rec.start();
-    } catch (e) { rec = null; micState = 'off'; status(); }
+      }
+    };
+    me.onstart = () => { if (rec === me) { micState = 'on'; status(); } };
+    me.onerror = (ev) => {
+      if (rec !== me) return;
+      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') { micState = 'denied'; fails = Math.max(fails, 2); }
+      else if (ev.error !== 'no-speech' && ev.error !== 'aborted') fails++;
+      status();
+    };
+    me.onend = () => {
+      if (rec !== me) return;
+      rec = null;
+      if (Date.now() - startAt < 1500 && !stopping) fails++;     // finita subito: qualcosa non va, si riprova con piu' calma
+      if (micState === 'on') micState = 'off';
+      if (cfg.voice) later(stopping ? 1200 : [250, 1000, 3000, 8000, 15000][Math.min(4, fails)]);
+      status();
+    };
+    try { me.start(); } catch (e) { rec = null; fails++; later(3000); }
+    status();
   };
-  const stopVoice = () => { clearTimeout(restartT); if (rec) { try { rec.abort(); } catch (e) {} } rec = null; micState = 'off'; status(); };
-  // guardiano: se l'ascolto si ferma in silenzio (succede su iPad) lo si ricrea
+  // spegnimento voluto dall'interruttore
+  const stopVoice = () => { clearTimeout(restartT); const r = rec; rec = null; micState = 'off'; fails = 0; if (r) { try { r.stop(); } catch (e) {} } audioMode(); status(); };
+  // chiude con garbo la sessione; onend ne apre una nuova. Se onend non arriva la si lascia perdere
+  const renewVoice = () => {
+    if (!cfg.voice) return;
+    if (!rec) { fails = 0; later(200); return; }
+    const old = rec; stopping = Date.now();
+    try { old.stop(); } catch (e) {}
+    setTimeout(() => { if (rec === old && stopping) { rec = null; micState = 'off'; later(1500); status(); } }, 3000);
+  };
+  // guardiano gentile: interviene solo dopo un lungo silenzio, e sempre piu' di rado se non serve
   setInterval(() => {
-    if (!cfg.voice || !SR || document.visibilityState !== 'visible') return;
-    if (!rec) startVoice();
-    else if (Date.now() - heardAt > 20000) { stopVoice(); restartT = setTimeout(startVoice, 250); }
-  }, 4000);
+    if (!cfg.voice || !SR || !started || document.visibilityState !== 'visible' || !rec || stopping) return;
+    if (micState !== 'on' && Date.now() - startAt > 10000 && micState !== 'denied') { quiet = 75000; renewVoice(); return; }
+    if (Date.now() - aliveAt > quiet) { quiet = Math.min(300000, quiet * 2); renewVoice(); }
+  }, 3000);
+  // tornando sulla pagina la vecchia sessione di solito e' morta senza dirlo
+  const backFromPause = () => { refocus(); if (cfg.voice) { fails = 0; if (rec) setTimeout(renewVoice, 600); else later(500); } };
   $('voice-on').checked = !!cfg.voice;
-  $('voice-on').onchange = (e) => { cfg.voice = e.target.checked; save('voice', cfg.voice); if (cfg.voice) startVoice(); else stopVoice(); };
+  $('voice-on').onchange = (e) => { cfg.voice = e.target.checked; save('voice', cfg.voice); if (cfg.voice) { fails = 0; startVoice(); } else stopVoice(); };
+  $('mic-restart').onclick = () => { if (cfg.voice) { fails = 0; renewVoice(); } };
+  const applyVmode = () => document.querySelectorAll('#vmode button').forEach((b) => b.classList.toggle('on', b.dataset.v === cfg.vmode));
+  document.querySelectorAll('#vmode button').forEach((b) => { b.onclick = () => { if (cfg.vmode === b.dataset.v) return; cfg.vmode = b.dataset.v; save('vmode', cfg.vmode); applyVmode(); fails = 0; renewVoice(); }; });
+  applyVmode();
+  if (standalone) $('mic-note').style.display = '';
+  $('snd-test').onclick = () => { Wisp.unlockAudio(); Wisp.testSound(); setTimeout(status, 400); };
 
   // ---- angolo coperto
   let zoneShowUntil = 0;
@@ -456,10 +554,13 @@
     setStatus($('st-full'), fs ? 'Attivo' : 'Spento', fs);
     $('fs-why').textContent = fs ? '' : (fullErr ? 'Safari ha risposto: ' + fullErr : '');
     setStatus($('st-wake'), wake ? 'Attivo' : ('wakeLock' in navigator ? 'Non attivo' : 'Imposta Blocco automatico: Mai'), !!wake);
-    const m = { on: 'In ascolto', off: cfg.voice ? 'In ripartenza' : 'Spento', denied: 'Permesso negato', none: 'Non disponibile in questo browser' }[micState];
+    const m = { on: 'In ascolto', off: cfg.voice ? 'In ripartenza' : 'Spento', denied: 'Permesso negato, riprovo', none: 'Non disponibile in questo browser' }[micState];
     setStatus($('st-mic'), m, micState === 'on');
+    const au = Wisp.audioState(); setStatus($('st-audio'), au === 'running' ? 'Attivi' : 'Tocca «Prova suono»', au === 'running');
+    const q = Wisp.quality(); if (q) setStatus($('st-fps'), q.fps + ' al secondo · qualità ' + (5 - q.livello) + ' su 4', q.fps >= 50);
   };
   status();
+  setInterval(() => { if (isOpen()) status(); }, 1000);
 })();
 </script>
 </body>

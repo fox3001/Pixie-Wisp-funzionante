@@ -45,10 +45,10 @@
     finite: { core: /^fin|fin[ie]t/, list: ['finiteincantatem', 'finiteincantatum', 'finiteincantem', 'finiteincantum', 'finitincantatem'] },
     // («Epoximise» spezzato in piu' parole lo ricompone il controllo sulle parole unite)
     gelatina: { core: /mot|bl/, list: ['locomotorwibbly', 'locomotorwibli', 'locomotoruibli', 'locomotorubli', 'locomotorvibli', 'locomotorbibli', 'locomotoreuibli', 'locomotowibbly', 'locomotouibli'] },
-    vieni: { core: /ieni/, tol: 1, list: ['vieniqui', 'vieniqua', 'daivieniqui', 'bieniqui', 'vienigui'] }
+    vieni: { core: /ien[ie]/, tol: 1, list: ['vieniqui', 'vieniqua', 'daivieniqui', 'bieniqui', 'vienigui', 'vienequi', 'venitequi'] }
   };
   // parole italiane comuni che somigliano a un comando ma non lo sono
-  const NOT = new Set(['ca', 'cane', 'cha', 'chris', 'christi', 'christian', 'christie', 'christina', 'christine', 'christmas', 'christopher', 'church', 'churchill', 'cricca', 'criceto', 'cricket', 'crisi', 'crisis', 'cristalli', 'cristallo', 'cristian', 'cristiana', 'cristiane', 'cristiani', 'cristiano', 'cristina', 'cristo', 'criteri', 'criterio', 'critica', 'criticano', 'criticare', 'criticata', 'criticate', 'criticato', 'critiche', 'critici', 'criticita', 'critico', 'croccante', 'croce', 'crocetta', 'crocevia', 'croci', 'crociata', 'crociate', 'crociati', 'crociato', 'crociera', 'crociere', 'cross', 'crossover', 'crosta', 'crostacei', 'crostata', 'crotone', 'crozza', 'cruise', 'crusca', 'cruscotto', 'curiosa', 'curiose', 'curiosi', 'curiosita', 'curioso', 'curtis', 'gia', 'gross', 'grossa', 'grosse', 'grosseto', 'grossi', 'grosso', 'grotta', 'grotte', 'grottesco', 'isaac', 'isacco', 'kris', 'kristen', 'kurt', 'sa', 'saba', 'sacca', 'sacche', 'sacchi', 'sacco', 'sachs', 'sacro', 'sane', 'sap', 'saper', 'sappi', 'sapra', 'sapro', 'scacchi', 'scacco', 'scappa', 'scappi', 'scappo', 'scocca', 'scoop', 'scopa', 'scopano', 'scopato', 'scope', 'scopi', 'scopo', 'scoppia', 'scoppio', 'scopre', 'scopri', 'scopro', 'scotch', 'shah', 'shane', 'shock', 'shop', 'sia', 'soap', 'soccer', 'soci', 'socia', 'socio', 'sopra', 'stabia', 'stacca', 'stacchi', 'stacco', 'stack', 'stracci', 'strappa', 'strappi', 'strappo', 'stucchi', 'stucco', 'stupida', 'stupide', 'stupidi', 'stupido', 'stupire', 'stupita', 'stupito', 'stupore', 'stupri', 'stupro', 'subi', 'succhi', 'succo', 'sup', 'super', 'tao', 'trick', 'tricolore', 'tris', 'tristan', 'triste', 'tristi', 'trota', 'truccato', 'trucchi', 'trucco', 'trust', 'truth', 'turca', 'turche', 'turchi', 'turchia', 'turco', 'turismo', 'turista', 'turisti', 'turistico', 'ya', 'zack', 'zappa', 'zia', 'zoppo', 'zucca', 'zuppa',
+  const NOT = new Set(['cristallino', 'cristallina', 'cristallini', 'cristalline', 'crocifisso', 'crocifissi', 'cruciale', 'cruciali', 'cruciverba', 'crucis', 'crush', 'cruz', 'insonnia', 'cao', 'chia', 'zanne', 'ca', 'cane', 'cha', 'chris', 'christi', 'christian', 'christie', 'christina', 'christine', 'christmas', 'christopher', 'church', 'churchill', 'cricca', 'criceto', 'cricket', 'crisi', 'crisis', 'cristalli', 'cristallo', 'cristian', 'cristiana', 'cristiane', 'cristiani', 'cristiano', 'cristina', 'cristo', 'criteri', 'criterio', 'critica', 'criticano', 'criticare', 'criticata', 'criticate', 'criticato', 'critiche', 'critici', 'criticita', 'critico', 'croccante', 'croce', 'crocetta', 'crocevia', 'croci', 'crociata', 'crociate', 'crociati', 'crociato', 'crociera', 'crociere', 'cross', 'crossover', 'crosta', 'crostacei', 'crostata', 'crotone', 'crozza', 'cruise', 'crusca', 'cruscotto', 'curiosa', 'curiose', 'curiosi', 'curiosita', 'curioso', 'curtis', 'gia', 'gross', 'grossa', 'grosse', 'grosseto', 'grossi', 'grosso', 'grotta', 'grotte', 'grottesco', 'isaac', 'isacco', 'kris', 'kristen', 'kurt', 'sa', 'saba', 'sacca', 'sacche', 'sacchi', 'sacco', 'sachs', 'sacro', 'sane', 'sap', 'saper', 'sappi', 'sapra', 'sapro', 'scacchi', 'scacco', 'scappa', 'scappi', 'scappo', 'scocca', 'scoop', 'scopa', 'scopano', 'scopato', 'scope', 'scopi', 'scopo', 'scoppia', 'scoppio', 'scopre', 'scopri', 'scopro', 'scotch', 'shah', 'shane', 'shock', 'shop', 'sia', 'soap', 'soccer', 'soci', 'socia', 'socio', 'sopra', 'stabia', 'stacca', 'stacchi', 'stacco', 'stack', 'stracci', 'strappa', 'strappi', 'strappo', 'stucchi', 'stucco', 'stupida', 'stupide', 'stupidi', 'stupido', 'stupire', 'stupita', 'stupito', 'stupore', 'stupri', 'stupro', 'subi', 'succhi', 'succo', 'sup', 'super', 'tao', 'trick', 'tricolore', 'tris', 'tristan', 'triste', 'tristi', 'trota', 'truccato', 'trucchi', 'trucco', 'trust', 'truth', 'turca', 'turche', 'turchi', 'turchia', 'turco', 'turismo', 'turista', 'turisti', 'turistico', 'ya', 'zack', 'zappa', 'zia', 'zoppo', 'zucca', 'zuppa',
     // incendio / accio / finite / gelatina
     'intenso', 'intensa', 'intendo', 'intende', 'intendi', 'intendere', 'incentivo', 'incendiare', 'incensi', 'incenso', 'indendo', 'invento', 'inverno', 'insieme', 'intero', 'interno', 'ingenuo', 'incerto', 'incerta', 'indizio', 'inizio', 'incidente',
     'asia', 'ascia', 'acido', 'acida', 'azioni', 'azione', 'asse', 'ascesa', 'ace', 'aceto', 'acqua', 'ago', 'agio', 'abito', 'atto', 'azzo', 'assai', 'asso', 'accento', 'accesso', 'acceso', 'accese', 'acciaio', 'accade', 'accanto', 'assi', 'astio', 'aci', 'azio',
@@ -120,40 +120,56 @@
     if (strict) lim = Math.min(lim, best === 'crucio' ? 2 : 1);
     return bd <= lim ? best : null;
   };
-  const checkPhrases = (full) => {
-    const joined = squash(full);
-    if (!joined) return null;
+  // «Expecto Fatuus» e «Depulso / Stupeficium»: forma precisa, cosi' "aspetto fattura" o "stupefacente" non bastano
+  const EXPECTO = /^e?(ex|es|ecs|eks|as)s?pe[ck]?t{1,2}o?(fa|va)t{1,2}(u+o?[sm]?|uus|uos|ous|os|us)$/;
+  const DEPULSO = /^(t?h?[dt][ei]p[ou]l[sz][oaiue]s?|stup[ei]?[dt]?[ei]?f+[eiy]+[csgk]+h?[iey]*[uoa]*[mns]?|stupefi)$/;
+  // un gruppetto di parole (da 1 a 4) e' ESATTAMENTE un comando?
+  const matchChunk = (ws) => {
+    const n = ws.length, joined = ws.join('');
+    if (EXPECTO.test(joined)) return 'expecto';
+    if (n === 1 && /^(exp|esp|ecsp|eksp)e[ck]?t{1,2}o$/.test(joined)) return 'expecto';
+    if (DEPULSO.test(joined) && !/^stupef[ae]/.test(joined)) return 'depulso';
+    const sq = squash(joined);
+    if (n === 1 && (SQNOT.has(joined) || SQNOT.has(sq))) return null;
     for (const cmd in SQPH) {
-      const core = PHRASES[cmd].core;
+      const P = PHRASES[cmd];
       for (const p of SQPH[cmd]) {
-        const n = p.length, tol = PHRASES[cmd].tol != null ? PHRASES[cmd].tol : n <= 7 ? 1 : n <= 9 ? 2 : 3;
-        for (let ln = Math.max(1, n - tol); ln <= n + tol; ln++) {
-          for (let i = 0; i < Math.max(1, joined.length - ln + 1); i++) {
-            const win = joined.slice(i, i + ln);
-            if (!core.test(win)) continue;
-            if (lev(win, p) <= tol) return cmd;
-          }
-        }
+        const tol = P.tol != null ? P.tol : p.length <= 7 ? 1 : p.length <= 9 ? 2 : 3;
+        if (Math.abs(p.length - sq.length) <= tol && P.core.test(sq) && lev(sq, p) <= tol) return cmd;
       }
     }
+    if (n === 1) return bestForWord(ws[0], true, 3, false);
+    if (n === 2) return bestForWord(joined, false, 1, true);
     return null;
   };
-  const checkText = (text) => {
-    const full = normalize(text);
-    if (!full) return null;
-    // «Expecto Fatuus» (la voce italiana lo scrive in tanti modi: espetto, aspetto, fatuo...)
-    if (/(ex|es|ecs|eks|as)pe[ck]?t{1,2}o?(fa|va)t{1,2}u/.test(full.replace(/ /g, ''))) return 'expecto';
-    if (/depuls|stupef|stupidfic|stupefi/.test(full.replace(/ /g, ''))) return 'depulso';
-    let cmd = checkPhrases(full);
-    if (cmd) return cmd;
-    cmd = bestForWord(full, false, 1, full.indexOf(' ') >= 0);
-    if (cmd) return cmd;
-    const words = full.split(' ');
-    for (const w of words) { cmd = bestForWord(w, true, 3, false); if (cmd) return cmd; }
-    if (words.length >= 2) for (let i = 0; i < words.length - 1; i++) { cmd = bestForWord(words[i] + words[i + 1], false, 1, true); if (cmd) return cmd; }
-    cmd = bestForWord(words.join(''), false, 1, true);
-    return cmd || null;
+  // tutti i comandi detti in una frase, nell'ordine: «ciao ... incendio» -> ['ciao', 'incendio']
+  const commands = (text) => {
+    const w = normalize(text).split(' ').filter(Boolean), out = [];
+    let i = 0;
+    while (i < w.length) {
+      let hit = null, used = 1;
+      for (let n = Math.min(4, w.length - i); n >= 1 && !hit; n--) { hit = matchChunk(w.slice(i, i + n)); if (hit) used = n; }
+      // se la frase comincia una o due parole dopo, un gruppo lungo non deve "mangiarsi" le parole di mezzo
+      if (hit && used > 1) while (used > 1 && matchChunk(w.slice(i + 1, i + used)) === hit) { i++; used--; }
+      if (hit) out.push(hit);
+      i += used;
+    }
+    return out;
   };
+  // segue una frase che cresce mentre si parla: ogni comando parte una volta sola
+  class Follower {
+    constructor() { this.done = {}; }
+    // indice della frase + testo -> comandi nuovi da eseguire (l'ultimo detto; prima «finite» se e' stato detto), o []
+    push(idx, text) {
+      const seq = commands(text), old = this.done[idx] || [];
+      if (!seq.length || seq.length < old.length) return [];
+      const last = seq[seq.length - 1];
+      if (seq.length === old.length && last === old[old.length - 1]) return [];
+      this.done[idx] = seq;
+      const fresh = seq.slice(old.length);
+      return last !== 'finite' && fresh.indexOf('finite') >= 0 ? ['finite', last] : [last];
+    }
+  }
   // elenco leggibile dei comandi (per il menu impostazioni)
   const LIST = [
     ['incendio', 'Incendio', ['Incendio']],
@@ -166,6 +182,6 @@
     ['expecto', 'Expecto Fatuus', ['Expecto Fatuus']],
     ['depulso', 'Depulso / Stupeficium', ['Depulso', 'Stupeficium']]
   ];
-  const api = { checkText: checkText, LIST: LIST };
+  const api = { checkText: (t) => { const c = commands(t); return c.length ? c[c.length - 1] : null; }, commands: commands, Follower: Follower, LIST: LIST };
   if (typeof module !== 'undefined') module.exports = api; else window.VoiceMatch = api;
 })();

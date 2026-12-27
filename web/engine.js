@@ -18,10 +18,7 @@ class Component extends DCLogic {
 
   // ---- suoni (WebAudio, 22050 Hz, generati in codice)
   _audio() {
-    if (this._ac) {
-      if (this._ac.state === 'suspended') { try { this._ac.resume(); } catch (e) {} }
-      return;
-    }
+    if (this._ac) { this._wake(); return; }
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
@@ -111,7 +108,7 @@ class Component extends DCLogic {
         }
         const tot = parts.reduce((a, b) => a + b.length, 0), out = new Float32Array(tot);
         let o = 0; for (const q of parts) { out.set(q, o); o += q.length; }
-        try { const src = ac.createBufferSource(); src.buffer = toBuf(out); src.connect(ac.destination); src.start(); } catch (e) {}
+        try { const a = this._ac; this._wake(); const src = a.createBufferSource(), b = a.createBuffer(1, out.length, rate); b.getChannelData(0).set(out); src.buffer = b; src.connect(a.destination); src.start(); } catch (e) {}
       };
       // il lamento vero dell'app (MP3 originale); finche' non e' caricato resta il tono di riserva
       const bank = this._bank;
@@ -122,11 +119,30 @@ class Component extends DCLogic {
         .catch(() => {});
     } catch (e) { this._ac = null; }
   }
+  // riaccende l'audio: su iPad lo stato puo' essere anche 'interrupted' (dopo Siri, microfono, blocco schermo...)
+  _wake() {
+    const ac = this._ac; if (!ac) return;
+    if (ac.state !== 'running' && ac.state !== 'closed') { try { const r = ac.resume(); if (r && r.catch) r.catch(() => {}); } catch (e) {} }
+  }
+  // dentro un tocco (o un tasto): se serve rifa' il motore audio, tenendo i suoni gia' pronti, e lo sblocca
+  _unlock(fresh) {
+    this._audio();
+    if (!this._ac) return;
+    try {
+      if (fresh || this._ac.state === 'closed') {
+        const AC = window.AudioContext || window.webkitAudioContext, old = this._ac;
+        this._ac = new AC(); this._srcs = {};
+        try { const r = old.close(); if (r && r.catch) r.catch(() => {}); } catch (e) {}
+      }
+      this._wake();
+      const s = this._ac.createBufferSource(); s.buffer = this._ac.createBuffer(1, 1, 22050); s.connect(this._ac.destination); s.start();
+    } catch (e) {}
+  }
   _play(key) {
     try {
       const ac = this._ac;
       if (!ac || !this._bank || !this._bank[key]) return;
-      if (ac.state === 'suspended') ac.resume();
+      this._wake();
       const prev = this._srcs[key];
       if (prev) { try { prev.stop(); } catch (e) {} }
       const s = ac.createBufferSource(); s.buffer = this._bank[key]; s.connect(ac.destination); s.start();
@@ -168,7 +184,7 @@ class Component extends DCLogic {
       // zona "comoda": tutto il corpo resta lontano dalle pareti (ci si avvicina solo per sbatterci)
       if (comfy) {
         const MC = R * BODY * 1.05 + IN;
-        return { x0: VX - VX / s + MC, x1: VX + VX / s - MC, y0: VY - VY / s + MC * 0.95, y1: VY + VY / s - MC * 0.8 };
+        return { x0: VX - VX / s + MC, x1: VX + VX / s - MC, y0: VY - VY / s + MC * 0.95, y1: VY + VY / s - MC * 0.92 };
       }
       // il centro si ferma quando l'AREA DEGLI OCCHI tocca la parete (non il bagliore)
       const MX = 0.86 * R * Math.sin(Math.min(1.5, 0.46 + 0.95 * Math.abs(C.turn || 0))) + 0.25 * R * 1.15 + 2;
@@ -200,13 +216,18 @@ class Component extends DCLogic {
       eye: [[240, 254, 255], [255, 238, 215]],
       dark: [[3, 10, 38], [45, 6, 0]]
     };
+    const VIA = { outer: [165, 20, 150], mid: [240, 80, 185], core: [255, 214, 236] };
+    // colore piu' vivo: allontana dal grigio
+    const vivid = (c, k) => { const m = c[0] * 0.3 + c[1] * 0.5 + c[2] * 0.2; return [clamp(m + (c[0] - m) * k, 0, 255), clamp(m + (c[1] - m) * k, 0, 255), clamp(m + (c[2] - m) * k, 0, 255)]; };
     // viola: quando viene colpito da "gelatina"
     const PURP = { outer: [125, 40, 255], mid: [185, 110, 255], core: [242, 218, 255], dark: [26, 4, 46] };
     // acquamarina: si mescola a strisce al colore di base
     const AQUA = { outer: [10, 150, 160], mid: [60, 225, 195], core: [205, 255, 238] };
     const col = (name, tint) => {
       const k = Math.round(clamp(tint, 0, 1) * 10) / 10, a = PAL[name][0], b = PAL[name][1];
-      let c = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+      // da azzurro a rosso si passa per il magenta: cosi' a meta' del Crucio non diventa grigio
+      const h2 = VIA[name];
+      let c = !h2 ? mix3e(a, b, k) : k < 0.5 ? mix3e(a, h2, k * 2) : mix3e(h2, b, k * 2 - 1);
       const pk = Math.round(clamp((typeof S !== 'undefined' && S.purp) || 0, 0, 1) * 10) / 10;
       if (pk > 0 && PURP[name]) c = c.map((v, i) => v + (PURP[name][i] - v) * pk);
       return c;
@@ -218,13 +239,18 @@ class Component extends DCLogic {
     const rgb = (c) => 'rgb(' + Math.round(c[0]) + ',' + Math.round(c[1]) + ',' + Math.round(c[2]) + ')';
 
     // sprite "blob" 128x128 in cache per colore
-    const sprites = {};
+    const sprites = {}; let spriteN = 0, tickN = 0;
     const sprite = (c) => {
-      const key = Math.round(c[0]) + ',' + Math.round(c[1]) + ',' + Math.round(c[2]);
+      // colori a passi di 12: a occhio identici, ma le immagini in memoria restano poche
+      const q = (v) => Math.max(0, Math.min(255, Math.round(v / 12) * 12.15)) | 0;
+      const key = q(c[0]) + ',' + q(c[1]) + ',' + q(c[2]);
       let sp = sprites[key];
       if (!sp) {
-        sp = document.createElement('canvas'); sp.width = 128; sp.height = 128;
-        const g = sp.getContext('2d');
+        if (spriteN >= 220) {   // memoria piena: riusa la piu' vecchia invece di crearne un'altra
+          let ok = null; for (const k in sprites) if (ok === null || sprites[k]._u < sprites[ok]._u) ok = k;
+          sp = sprites[ok]; delete sprites[ok];
+        } else { sp = document.createElement('canvas'); sp.width = 128; sp.height = 128; spriteN++; }
+        const g = sp.getContext('2d'); g.clearRect(0, 0, 128, 128);
         const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
         // sfumatura gaussiana: uniforme, senza gradini ne' anelli visibili
         for (let i = 0; i <= 12; i++) {
@@ -234,7 +260,27 @@ class Component extends DCLogic {
         g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
         sprites[key] = sp;
       }
+      sp._u = tickN;
       return sp;
+    };
+    // ---- strato di luce: corpo e fuoco si disegnano su una tela piu' piccola (sono solo sfumature, a occhio
+    // non cambia nulla) e poi si copiano sullo schermo. Gli occhi restano alla definizione piena.
+    // livelli di qualita': [definizione dello schermo, grandezza dello strato di luce, quantita' di fiammelle]
+    const QL = [[2, 0.36, 1], [1.75, 0.38, 0.9], [1.5, 0.4, 0.8], [1.25, 0.42, 0.65]];
+    let ql = 0, lay = null, layG = null, layMain = null, layW = 0, layH = 0;
+    const lightOn = () => {
+      const k = QL[ql][1], w = Math.ceil(cv.width * k), hh = Math.ceil(cv.height * k);
+      if (!lay) { lay = document.createElement('canvas'); layG = lay.getContext('2d'); }
+      if (lay.width !== w || lay.height !== hh) { lay.width = w; lay.height = hh; }
+      const m = ctx.getTransform();
+      layG.setTransform(1, 0, 0, 1, 0, 0); layG.globalCompositeOperation = 'source-over'; layG.globalAlpha = 1; layG.clearRect(0, 0, w, hh);
+      layG.setTransform(m.a * k, m.b * k, m.c * k, m.d * k, m.e * k, m.f * k);
+      layMain = ctx; layW = w / k; layH = hh / k; ctx = layG;
+    };
+    const lightOff = (op) => {
+      ctx = layMain; ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = op; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(lay, 0, 0, layW, layH); ctx.restore();
     };
     const q8 = (c) => [Math.round(c[0] / 8) * 8, Math.round(c[1] / 8) * 8, Math.round(c[2] / 8) * 8].map((v) => clamp(v, 0, 255));
     // pareti della scatola alla profondita' attuale; vicino alle pareti la luce si comprime
@@ -621,7 +667,7 @@ class Component extends DCLogic {
           brake(dt, 0.04); toZ(dt, Math.max(S.bz, DEPTH * 0.4)); box();
           C.pitchT = -1.35 * smoothst(0.2, 0.8, t); C.turnT = 0.12 * Math.sin(t * 4);
           S.eyeBigT = 1.2; S.browT = -0.6 * smoothst(0.5, 1.1, t);
-          S.fire = 0.1 + 0.3 * smoothst(0.5, 1.4, t);
+          S.fire = 0.22 + 0.4 * smoothst(0.5, 1.4, t);
           if (!S.f1) { S.f1 = 1; self._play('ignite'); S.hflash = 1; for (let i = 0; i < 45; i++) sparks.push(headSpark()); }
           S.hflash = Math.max(0, (S.hflash || 0) - dt * 2.5);
           if (t > 0.95 && !S.f2) { S.f2 = 1; say('worry'); S.sayIn = 0.5; }
@@ -988,17 +1034,19 @@ class Component extends DCLogic {
       // fiammella sulla testa (incendio) e fumo
       if (S.fire > 0.02 && bodyVisible()) {
         const hx = C.x + Math.sin(C.turn * 0.9) * R * 0.25, hy = C.y - R * 0.88;
-        S.fireAcc = (S.fireAcc || 0) + dt * 340 * S.fire;
+        S.fireAcc = (S.fireAcc || 0) + dt * 380 * QL[ql][2] * S.fire;
         while (S.fireAcc >= 1) {
           S.fireAcc -= 1;
-          flame.push({ z: C.z, x: hx + rnd(-0.45, 0.45) * R * (0.4 + S.fire), y: hy + rnd(-14, 10), vx: -C.vx * 0.45 + rnd(-35, 35), vy: -C.vy * 0.3 - rnd(70, 190), age: 0, life: rnd(0.4, 0.85), r: R * rnd(0.2, 0.34) * (0.5 + 0.8 * S.fire), seed: Math.random() * 100 });
+          // al centro le fiamme salgono di piu', ai lati sono basse e si chiudono verso il mezzo: forma a punta, che guizza
+          const o = (Math.random() + Math.random() - 1), k = 1 - Math.abs(o), lick = 0.7 + 0.75 * n1(time * 7 + o * 2.5 + 20);
+          flame.push({ z: C.z, x: hx + o * 0.62 * R * (0.4 + S.fire), y: hy + rnd(-10, 12) + Math.abs(o) * 10, vx: -C.vx * 0.3 - o * 70 + rnd(-22, 22), vy: -C.vy * 0.3 - rnd(90, 210) * (0.55 + 0.9 * k) * lick, age: 0, life: rnd(0.4, 0.8) * (0.5 + 0.6 * k) * lick, r: R * rnd(0.21, 0.34) * (0.5 + 0.8 * S.fire) * (0.65 + 0.4 * k), seed: Math.random() * 100 });
         }
       }
       {
         let m = 0;
         for (const f of flame) {
           f.age += dt; if (f.age >= f.life) continue;
-          f.vy -= (f.smoke ? 20 : 140) * dt; f.vx += (n1(f.seed + time * 4) - 0.5) * 160 * dt;
+          f.vy -= (f.smoke ? 20 : 140) * dt; f.vx += (n1(f.seed + time * 4) - 0.5) * (f.smoke ? 160 : 300) * dt;
           f.x += f.vx * dt; f.y += f.vy * dt;
           flame[m++] = f;
         }
@@ -1127,6 +1175,7 @@ class Component extends DCLogic {
 
     // ---- corpi alternativi: fiamme di luce piu' realistiche
     let fire = [], fireAcc = 0, plasmaBuf = null, plasmaImg = null;
+    let nearK = 1, wisps = [], smokeAcc = 0;   // fumo di luce
     const PW = 84, PH = 136;
     const hsh = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
     const vn = (x, y) => {
@@ -1209,8 +1258,9 @@ class Component extends DCLogic {
         ctx.filter = 'none';
       } else if (kind === 'scintille') {
         // fiamma "viva": centinaia di piccole fiammelle che nascono dal corpo, salgono, si torcono e svaniscono
+        ctx.globalCompositeOperation = 'screen';
         if (S.alpha > 0.05) {
-          fireAcc += dts * (S.mode === 'normal' ? 560 : 380) * (1 + S.tint) * (1 - 0.75 * clamp(S.melt || 0, 0, 1)); // piu' fiammelle, in proporzione alla creatura ingrandita
+          fireAcc += dts * 460 * QL[ql][2] * (1 + S.tint) * (1 - 0.75 * clamp(S.melt || 0, 0, 1)); // piu' fiammelle, in proporzione alla creatura ingrandita
           while (fireAcc >= 1) {
             fireAcc -= 1;
             const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * RB * 0.75;
@@ -1254,27 +1304,47 @@ class Component extends DCLogic {
           fire[n++] = p;
         }
         fire.length = n;
+        // fumo di luce: pochi sbuffi grandi e tenui che salgono, si allargano e svaniscono
+        if (S.alpha > 0.05 && S.mode !== 'gelatina' && !(S.fire > 0.1)) {
+          smokeAcc += dts * 13;
+          while (smokeAcc >= 1) {
+            smokeAcc -= 1;
+            wisps.push({ x: C.x + (Math.random() - 0.5) * RB * 0.9, y: C.y - RB * rnd(0.3, 0.75), z: C.z, vx: -C.vx * 0.12 + rnd(-16, 16), vy: -rnd(55, 105), age: 0, life: rnd(1.3, 2.3), r: RB * rnd(0.3, 0.5), seed: Math.random() * 100 });
+          }
+        }
+        {
+          let w = 0;
+          for (const p of wisps) {
+            p.age += dts; if (p.age >= p.life) continue;
+            p.vx += (n1(p.seed + time * 1.1) - 0.5) * 110 * dts; p.x += p.vx * dts; p.y += p.vy * dts;
+            const u = p.age / p.life, al = Math.sin(Math.PI * Math.pow(u, 0.6)) * 0.10 * A, rr = p.r * (0.7 + 1.1 * u), tw = Math.sin(p.seed + u * 4) * rr * 0.35;
+            const c = vivid(mix3(cM, cO, 0.3 + 0.6 * u), 1.4);
+            blob(c, p.x + tw, p.y, rr, al, p.z); blob(c, p.x - tw * 0.8, p.y - rr * 0.55, rr * 0.75, al * 0.8, p.z);
+            wisps[w++] = p;
+          }
+          wisps.length = w;
+        }
         // velo sottile che segue la forma (niente cerchi)
         const m = spine.length;
         for (let i = 0; i < m; i++) {
           const sv = i / (m - 1), p = spine[i];
-          blob(cO, p.x, p.y, RB * 2.0 * Math.pow(1 - sv, 1.1) + 2, 0.07 * A, p.z);
+          blob(cO, p.x, p.y, RB * 2.0 * Math.pow(1 - sv, 1.1) + 2, 0.045 * A * nearK, p.z);
         }
         for (const p of fire) {
           const s = p.age / p.life;
-          const r = p.r * (1 - s * 0.85);
+          const r = p.r * (0.92 - s * 0.5);   // in cima restano ciuffi morbidi, non puntini
           // passaggio graduale: azzurro chiaro -> azzurro -> blu, con sfumature morbide
           const cAz = mix3(cM, cO, 0.35);
           let c = s < 0.2 ? mix3(cC, cM, 0.8 + 0.2 * smoothst(0, 0.2, s))
             : s < 0.55 ? mix3(cM, cAz, smoothst(0.2, 0.55, s))
             : mix3(cAz, cO, smoothst(0.55, 1, s));
-          const a = smoothst(0, 0.3, s) * Math.pow(1 - s, 1.1) * 0.31 * A; // nascono tenui: niente accumulo bianco al centro
-          const aqk = (0.35 + 0.65 * (p.aq || 0)) * 0.95 * (1 - S.tint) * (1 - (S.purp || 0));
+          const a = smoothst(0, 0.3, s) * Math.pow(1 - s, 1.1) * 0.27 / Math.sqrt(QL[ql][2]) * A; // nascono tenui: niente accumulo bianco al centro
+          const aqk = (0.35 + 0.65 * (p.aq || 0)) * 0.95 * Math.max(0, 1 - 2.2 * S.tint) * (1 - (S.purp || 0));
           if (aqk > 0.01) { const ca = aquaOf(s); c[0] += (ca[0] - c[0]) * aqk; c[1] += (ca[1] - c[1]) * aqk; c[2] += (ca[2] - c[2]) * aqk; }
-          const tfk = (0.15 + 0.85 * (p.tf || 0)) * 0.9 * (1 - S.tint) * (1 - (S.purp || 0));
+          const tfk = (0.15 + 0.85 * (p.tf || 0)) * 0.9 * Math.max(0, 1 - 2.2 * S.tint) * (1 - (S.purp || 0));
           if (tfk > 0.01) { const ct = tiffOf(s); c[0] += (ct[0] - c[0]) * tfk; c[1] += (ct[1] - c[1]) * tfk; c[2] += (ct[2] - c[2]) * tfk; }
-          if (S.lobes && S.mode === 'vieni') { const L = S.lobes[S.mst === 'mercurio' && p.ly != null ? p.ly : Math.floor(p.seed) % 3]; blob(q8(c), p.x + L[0], p.y + L[1], r * 0.9, a * 1.15, p.z); }
-          else blob(q8(c), p.x, p.y, r, a, p.z);
+          if (S.lobes && S.mode === 'vieni') { const L = S.lobes[S.mst === 'mercurio' && p.ly != null ? p.ly : Math.floor(p.seed) % 3]; blob(vivid(c, 1.55), p.x + L[0], p.y + L[1], r * 0.9, a * 1.15, p.z); }
+          else blob(vivid(c, 1.55), p.x, p.y, r, a, p.z);
         }
       } else if (kind === 'candela') {
         // fiamma "a candela": forma liscia e continua, bordo sfumato, cuore luminoso, ondeggia piano
@@ -1309,7 +1379,7 @@ class Component extends DCLogic {
         }
         ctx.filter = 'none';
       }
-      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalCompositeOperation = 'screen';
     };
 
     // ---- COLPO DI MAGIA: flash bianco + scintille sempre diverse
@@ -1325,16 +1395,16 @@ class Component extends DCLogic {
       if (hitT < 0) return; hitT += dt; if (hitT > 0.95) { hitT = -1; return; }
       const rgb = COL[hitK][0], W = cv.width, H = cv.height;
       const a = art[hitK] || (art[hitK] = {
-        core: make(rgb, [[0, 1, '255,255,255'], [0.14, 0.9, '255,255,255'], [0.32, 0.75], [0.6, 0.25], [1, 0]]),
-        ring: make(rgb, [[0, 0], [0.55, 0], [0.72, 0.35], [0.8, 0.9], [0.87, 0.3], [1, 0]]) });
+        core: make(rgb, [[0, 1, '255,255,255'], [0.12, 0.86, '255,255,255'], [0.24, 0.62], [0.38, 0.38], [0.52, 0.2], [0.66, 0.09], [0.82, 0.025], [1, 0]]),
+        ring: make(rgb, [[0, 0], [0.3, 0.01], [0.45, 0.05], [0.57, 0.15], [0.66, 0.29], [0.72, 0.36], [0.78, 0.31], [0.85, 0.17], [0.92, 0.05], [1, 0]]) });
       const draw1 = (img, r, al) => { if (al <= 0.01) return; ctx.globalAlpha = Math.min(1, al); ctx.drawImage(img, X - r, Y - r, 2 * r, 2 * r); };
       ctx.globalCompositeOperation = 'lighter';
       // 1) impatto: lampo su Piwo e luce tenue nel box
       const i = Math.min(1, hitT / 0.04) * Math.max(0, 1 - hitT / 0.35);
-      draw1(a.core, U * (1.6 + hitT * 4), i); draw1(a.core, Math.max(W, H) * 0.8, i * 0.3);
+      draw1(a.core, U * (1.6 + hitT * 4), i); draw1(a.core, Math.min(W, H) * 0.8, i * 0.34);
       // 2) onda
       const w = (hitT - 0.08) / 0.75;
-      if (w > 0 && w < 1) draw1(a.ring, U * (1 + 4.2 * (1 - Math.pow(1 - w, 3))), Math.pow(1 - w, 1.6));
+      if (w > 0 && w < 1) draw1(a.ring, U + (Math.max(U * 1.5, Math.min(U * 5.2, Math.min(W, H) * 0.66)) - U) * (1 - Math.pow(1 - w, 3)), 1.5 * Math.pow(1 - w, 1.8));
       ctx.globalAlpha = 1;
       if (thr < 0 && hitT < 0.3) { C.x += Math.sin(hitT * 90) * 5 * (1 - hitT / 0.3); }   // sobbalzo
     };
@@ -1349,8 +1419,9 @@ class Component extends DCLogic {
       C.x += (VX - C.x) * Math.min(1, dt * 3); C.tx = C.x; C.ty = C.y; C.vx = C.vy = C.vz = 0;
       S.squint = thr < 1.4 ? 1 : 0; Bh.kind = 'face'; Bh.t = 0;
     };
+    self._unthrow = () => { if (thr >= 0) { thr = -1; S.squint = 0; calmAfter(); } };
     const MR = (a, b) => a + Math.random() * (b - a);
-    const spr = ['255,255,255', '255,226,150', '150,235,255', '215,180,255'].map((rgb) => {
+    const mkSpr = (rgb) => {
       const c = document.createElement('canvas'); c.width = c.height = 96; const g = c.getContext('2d');
       const blob = (rx, ry, ang, a) => {
         g.save(); g.translate(48, 48); g.rotate(ang); g.scale(rx, ry);
@@ -1361,19 +1432,29 @@ class Component extends DCLogic {
       blob(26, 26, 0, 0.45); blob(48, 2.6, 0, 1); blob(48, 2.6, Math.PI / 2, 1);
       blob(22, 1.8, Math.PI / 4, 0.8); blob(22, 1.8, -Math.PI / 4, 0.8); blob(9, 9, 0, 1);
       return c;
-    });
+    };
     // batuffolo di luce sfumata (senza bordi), per scie e fumo
-    const soft = ['255,255,255', '255,226,150', '150,235,255', '215,180,255'].map((rgb) => {
+    const mkSoft = (rgb) => {
       const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
       const q = g.createRadialGradient(64, 64, 0, 64, 64, 64);
       [[0, 0.9], [0.15, 0.55], [0.35, 0.26], [0.6, 0.09], [0.8, 0.025], [1, 0]].forEach((k) => q.addColorStop(k[0], 'rgba(' + rgb + ',' + k[1] + ')'));
       g.fillStyle = q; g.fillRect(0, 0, 128, 128); return c;
-    });
-    const puff = (X, Y, w, h, ang, al, seed) => {
+    };
+    // quattro toni per incantesimo: bianco caldo, chiaro, pieno, profondo. Expecto resta di tutti i colori
+    const sets = {};
+    const toneSet = (k) => {
+      if (sets[k]) return sets[k];
+      const c = (COL[k] || COL.finite)[0].split(',').map(Number), up = (u) => c.map((v) => Math.round(v + (255 - v) * u)).join(',');
+      const L = k === 'expecto' ? ['255,255,255', '255,226,150', '150,235,255', '215,180,255'] : ['255,255,255', up(0.6), up(0.3), up(0.08)];
+      return (sets[k] = { spr: L.map(mkSpr), soft: L.map(mkSoft) });
+    };
+    const puff = (X, Y, w, h, ang, al, seed, k) => {
+      const soft = toneSet(k).soft;
       ctx.save(); ctx.translate(X, Y); ctx.rotate(ang); ctx.globalAlpha = Math.max(0, Math.min(1, al));
       ctx.drawImage(soft[Math.abs(Math.floor(seed * 7)) % soft.length], -w / 2, -h / 2, w, h); ctx.restore();
     };
-    const glint = (X, Y, size, al, seed) => {
+    const glint = (X, Y, size, al, seed, k) => {
+      const spr = toneSet(k).spr;
       const tw = 0.6 + 0.4 * Math.sin(performance.now() / 55 + seed * 37), d = size * (0.7 + 0.5 * tw);
       ctx.globalAlpha = Math.max(0, Math.min(1, al * (0.45 + 0.75 * tw)));
       ctx.drawImage(spr[Math.abs(Math.floor(seed * 7)) % spr.length], X - d / 2, Y - d / 2, d, d);
@@ -1388,7 +1469,7 @@ class Component extends DCLogic {
         const n = Math.floor(MR(16, 30)), spd = MR(0.4, 5), tw = MR(-0.09, 0.09);
         const hue = COL[hitK][1], sat = Math.random() < 0.15 ? 0 : 100;
         mq.push({ wait: 0.18 + w * MR(0.15, 0.4), go() {
-          for (let i = 0; i < n; i++) msp.push({ type: type, a: dir + MR(-wide / 2, wide / 2), r: MR(1.0, type === 3 ? 2.8 : 2.0),
+          for (let i = 0; i < n; i++) msp.push({ k: hitK, type: type, a: dir + MR(-wide / 2, wide / 2), r: MR(1.0, type === 3 ? 2.8 : 2.0),
             v: type === 3 ? MR(0, 0.006) : spd * MR(0.006, 0.028), tw: type === 2 ? tw * MR(0.5, 1.5) : 0,
             s: MR(0.12, type === 1 ? 0.5 : 0.32), l: 1, dec: MR(0.009, 0.022), wait: type === 3 ? MR(0, 0.5) : 0,
             c: 'hsla(' + (hue + MR(-15, 15)) + ',' + sat + '%,' + MR(68, 92) + '%,' });
@@ -1454,7 +1535,7 @@ class Component extends DCLogic {
           ctx.globalAlpha = sm(u * 2.5);
           ctx.setTransform(sx * breath, 0, sway, sy, X, cy);
           ctx.drawImage(buf, -hw, -hh, 2 * hw, 2 * hh);
-          if (Math.random() < loose * 0.35) msp.push({ type: 4, a: -Math.PI / 2 + MR(-0.9, 0.9), r: MR(0.3, 1.4), v: MR(0.006, 0.018), tw: 0,
+          if (Math.random() < loose * 0.35) msp.push({ k: 'expecto', type: 4, oy: (cy - Y) / U, a: -Math.PI / 2 + MR(-1.1, 1.1), r: MR(0.2, 0.7), v: MR(0.004, 0.012), tw: 0,
             s: MR(0.3, 0.55), l: 1, amp: 0.8, dec: 0.02, wait: 0, c: 'hsla(195,100%,80%,' });
         }
         ctx.restore();
@@ -1472,7 +1553,7 @@ class Component extends DCLogic {
         if (msp.length > 60) break;
         const ground = apT < WAIT + 0.3 || Math.random() < 0.6;
         const px = MR(-1.8, 1.8), py = ground ? (floor - Y) / U + MR(-0.25, 0.1) : MR(Math.min(1.4, off / U - 2), (floor - Y) / U);
-        msp.push({ type: Math.random() < 0.75 ? 0 : 3, a: Math.atan2(py, px), r: Math.hypot(px, py), v: MR(0, 0.008), tw: 0,
+        msp.push({ k: 'expecto', type: Math.random() < 0.75 ? 0 : 3, a: Math.atan2(py, px), r: Math.hypot(px, py), v: MR(0, 0.008), tw: 0,
           s: MR(0.1, 0.3), l: 1, amp: lit, dec: MR(0.012, 0.03), wait: 0, c: 'hsla(' + MR(40, 200) + ',100%,' + MR(70, 92) + '%,' });
       }
       if (apT >= APP) { self._hidden = false; apT = -1; pickBehavior(); }
@@ -1488,31 +1569,23 @@ class Component extends DCLogic {
         if (p.wait > 0) { p.wait -= dt; continue; }
         p.l -= p.dec * f; if (p.l <= 0) continue; p.r += p.v * f; p.a += p.tw * f;
         const al = p.amp == null ? p.l : p.amp * Math.sin(Math.PI * (1 - p.l));
-        const cs = Math.cos(p.a), sn = Math.sin(p.a), X = X0 + cs * p.r * U, Y = Y0 + sn * p.r * U, z = p.s * (p.amp == null ? p.l : 0.4 + 0.6 * al) * U;
+        const cs = Math.cos(p.a), sn = Math.sin(p.a), X = X0 + cs * p.r * U, Y = Y0 + ((p.oy || 0) + sn * p.r) * U, z = p.s * (p.amp == null ? p.l : 0.4 + 0.6 * al) * U;
         ctx.strokeStyle = ctx.fillStyle = p.c + al + ')'; ctx.lineWidth = Math.max(1.5, U * 0.025);
         if (p.seed == null) p.seed = Math.random() * 9;
         const d = Math.max(10, z);
-        if (p.type === 0 || p.type === 3) glint(X, Y, d * (p.type === 3 ? 2.2 : 3.6), al, p.seed);
-        else if (p.type === 1) { puff(X, Y, d * 5, d * 0.9, p.a, al, p.seed); glint(X + cs * d, Y + sn * d, d * 1.8, al, p.seed); }   // scia di luce
-        else if (p.type === 2) { puff(X, Y, d * 2.6, d * 2.6, 0, al, p.seed); puff(X, Y, d * 0.8, d * 0.8, 0, al, 0); }               // lucciola
-        else puff(X + Math.sin(p.seed + p.r * 3) * d, Y, d * 4.5, d * 3, p.a + p.r, al * 0.45, p.seed);                              // sbuffo di fumo
+        if (p.type === 0 || p.type === 3) glint(X, Y, d * (p.type === 3 ? 2.2 : 3.6), al, p.seed, p.k);
+        else if (p.type === 1) { puff(X, Y, d * 5, d * 0.9, p.a, al, p.seed, p.k); glint(X + cs * d, Y + sn * d, d * 1.8, al, p.seed, p.k); }   // scia di luce
+        else if (p.type === 2) { puff(X, Y, d * 2.6, d * 2.6, 0, al, p.seed, p.k); puff(X, Y, d * 0.8, d * 0.8, 0, al, 0, p.k); }               // lucciola
+        else puff(X + Math.sin(p.seed + p.r * 3) * d, Y, d * 4.5, d * 3, p.a + p.r, al * 0.45, p.seed, p.k);                              // sbuffo di fumo
       }
-      const W = cv.width, H = cv.height;
       ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
       hit(dt, X0, Y0, U); fling(dt);
-      // scintille, luci e terreno che arrivano al margine sfumano nel nero
-      const m = Math.round(Math.min(W, H) * 0.14);
-      [[0, 0, 0, m, 0, 0, W, m], [0, H, 0, H - m, 0, H - m, W, m], [0, 0, m, 0, 0, 0, m, H], [W, 0, W - m, 0, W - m, 0, m, H]].forEach((e) => {
-        const g = ctx.createLinearGradient(e[0], e[1], e[2], e[3]);
-        g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.35, 'rgba(0,0,0,0.7)'); g.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = g; ctx.fillRect(e[4], e[5], e[6], e[7]);
-      });
       ctx.restore();
     };
 
     // ---- draw(): disegno
     const draw = () => {
-      const dpr = Math.min(1.5, window.devicePixelRatio || 1); // 1.5: fluido anche sui telefoni
+      const dpr = Math.min(QL[ql][0], window.devicePixelRatio || 1);
       const rect = cv.getBoundingClientRect();
       const cssW = Math.max(cv.clientWidth, rect.width), cssH = Math.max(cv.clientHeight, rect.height);
       if (!cssW || !cssH) return;
@@ -1524,7 +1597,7 @@ class Component extends DCLogic {
         const sh = (nLW - LW) / 2;
         LW = nLW; VX = LW / 2;
         C.x += sh; C.tx += sh;
-        for (const arr of [trail, fire, tongues, flame, drips, exp, sparks]) for (const p of arr) if (p && p.x != null) p.x += sh;
+        for (const arr of [trail, wisps, fire, tongues, flame, drips, exp, sparks]) for (const p of arr) if (p && p.x != null) p.x += sh;
         for (const tr of eyeTrail) for (const p of tr) p.x += sh;
         for (const tr of eyeTongues) for (const p of tr) p.x += sh;
         if (S.bx != null) S.bx += sh;
@@ -1599,7 +1672,11 @@ class Component extends DCLogic {
       const CORPO = (self.props && self.props.corpo) || 'scintille';
       if (bodyVisible() && A > 0.005 && spine.length) {
         const Reff = R * S.pulse;
+        lightOn();
+        ctx.globalCompositeOperation = 'screen';
         const mlt = S.mode === 'gelatina' ? S.melt : 0;
+        // vicinissimo al vetro (Accio) l'alone si stringe, cosi' non disegna una cornice
+        nearK = 1 - 0.94 * smoothst(0.86, 1.05, scaleAt(C.z));
         if (mlt !== 0) {
           const yb = C.y + R * 0.9, sy = mlt > 0 ? 1 - 0.8 * mlt : 1 - mlt * 0.9, sx = mlt > 0 ? 1 + 0.9 * mlt : 1 + mlt * 0.45;
           ctx.save(); ctx.translate(C.x, yb); ctx.scale(sx, sy); ctx.translate(-C.x, -yb);
@@ -1611,10 +1688,10 @@ class Component extends DCLogic {
         const ES = { attuale: 1, maschera: 1.1, 'maschera noBK': 1.1, lanterna: 1.35, nucleo: 1.15, cartoon: 1.12, anello: 1.1, sfera: 1.2, ombra: 1.12, mix: 1.15 }[OV] || 1;
         const NUC = OV === 'nucleo' || OV === 'mix';
         // primo strato: bagliore largo e tenue che segue la forma della fiamma (sostituisce l'alone tondo)
-        const layers = [['outer', 2.7, 1.0, 0.045, 19], ['outer', 1.9, 1.0, 0.16, 1], ['mid', 1.25, 0.72, 0.22, 7], ['core', 0.75, 0.38, 0.24, 13]];
+        const layers = [['outer', 2.7, 1.0, 0.045, 19], ['outer', 1.8, 1.0, 0.1 * nearK, 1], ['mid', 1.2, 0.72, 0.13, 7], ['core', 0.74, 0.38, 0.17, 13]];
         for (const Ly of (CORPO === 'strati' ? layers : CORPO === 'scintille' ? layers.slice(1) : [])) {
-          let c = col(Ly[0], tint);
-          if (AQUA[Ly[0]]) c = q8(mix3(c, AQUA[Ly[0]], 0.45 * (1 - tint) * (1 - (S.purp || 0))));
+          let c = Ly[0] === 'core' ? col(Ly[0], tint) : vivid(col(Ly[0], tint), 1.35);
+          if (AQUA[Ly[0]]) c = q8(mix3(c, AQUA[Ly[0]], 0.45 * Math.max(0, 1 - 2.2 * tint) * (1 - (S.purp || 0))));
           const m = Math.max(2, Math.round(spine.length * Ly[2]));
           for (let i = 0; i < m; i++) {
             const p = spine[i], sv = i / (m - 1);
@@ -1728,6 +1805,7 @@ class Component extends DCLogic {
         // colpito dalla gelatina: lampo viola che si allarga
         if (S.gflash > 0.01) { const g = S.gflash; blob([170, 90, 255], C.x, C.y, R * (1.2 + 1.6 * (1 - g)), 0.55 * g * A); blob([245, 225, 255], C.x, C.y, R * 0.8 * g, 0.5 * g * A); }
 
+        lightOff('source-over');
         // occhi 3D
         const Rs = 0.86 * Reff, er = 0.25 * Reff * ES * (S.eyeBig || 1);
         er0e = er;
@@ -1760,7 +1838,7 @@ class Component extends DCLogic {
             const mx = vs.reduce((s, e) => s + e.x, 0) / vs.length, my = vs.reduce((s, e) => s + e.y, 0) / vs.length;
             let mk = mixC([3, 8, 34], [40, 6, 0]);
             if (OV === 'maschera noBK') {
-              const bc = mix3(col('outer', tint), AQUA.outer, 0.45 * (1 - tint) * (1 - (S.purp || 0)));
+              const bc = mix3(col('outer', tint), AQUA.outer, 0.45 * Math.max(0, 1 - 2.2 * tint) * (1 - (S.purp || 0)));
               mk = q8([bc[0] * 0.1, bc[1] * 0.1, bc[2] * 0.1]);
             }
             ctx.globalCompositeOperation = 'source-over';
@@ -1986,12 +2064,12 @@ class Component extends DCLogic {
               const half = er * 2.3 * Math.max(sx, sy) * mx + blurPx * 1.6;   // mezzo lato della zona, in pixel dello schermo
               const k = Math.min(1, 160 / half);                               // tela piccola: veloce anche sull'iPad
               const n = Math.max(8, Math.ceil(half * 2 * k));
-              if (A.width !== n || A.height !== n) { A.width = n; A.height = n; } else { ga.setTransform(1, 0, 0, 1, 0, 0); ga.clearRect(0, 0, n, n); }
+              const FX = 324; if (A.width !== FX) { A.width = FX; A.height = FX; } ga.setTransform(1, 0, 0, 1, 0, 0); ga.clearRect(0, 0, FX, FX);
               // sagoma spostata di n pixel a destra (fuori dalla tela), ombra riportata indietro di n pixel
-              ga.setTransform(m.a * k, m.b * k, m.c * k, m.d * k, n / 2 - (m.a * e.x + m.c * e.y) * k + n, n / 2 - (m.b * e.x + m.d * e.y) * k);
+              ga.setTransform(m.a * k, m.b * k, m.c * k, m.d * k, n / 2 - (m.a * e.x + m.c * e.y) * k + FX, n / 2 - (m.b * e.x + m.d * e.y) * k);
               ga.translate(e.x, e.y); ga.scale(sx, sy); ga.translate(-e.x, -e.y);
               ga.globalCompositeOperation = 'source-over'; ga.globalAlpha = 1;
-              ga.shadowColor = cs; ga.shadowOffsetX = -n; ga.shadowOffsetY = 0; ga.shadowBlur = blurPx * k;
+              ga.shadowColor = cs; ga.shadowOffsetX = -FX; ga.shadowOffsetY = 0; ga.shadowBlur = blurPx * k;
               ctx = ga;
               try { drawWhite(ec, c3, 1 / Math.max(0.01, va)); } finally { ctx = main; }
               ga.shadowColor = 'rgba(0,0,0,0)'; ga.shadowBlur = 0; ga.shadowOffsetX = 0;
@@ -2003,7 +2081,7 @@ class Component extends DCLogic {
             }
           };
           const haloNoBK = () => {
-            const bc = mix3(col('outer', tint), AQUA.outer, 0.45 * (1 - tint) * (1 - (S.purp || 0)));
+            const bc = mix3(col('outer', tint), AQUA.outer, 0.45 * Math.max(0, 1 - 2.2 * tint) * (1 - (S.purp || 0)));
             // non nero: lo stesso colore del corpo, solo piu' scuro e profondo
             ctx.globalCompositeOperation = 'source-over';
             shapeGlow([bc[0] * 0.45, bc[1] * 0.45, bc[2] * 0.5], [[1.6, 1.4, 0.85], [1.3, 0.9, 0.8], [1.1, 0.5, 0.6]]);
@@ -2075,22 +2153,24 @@ class Component extends DCLogic {
         }
         ctx.globalCompositeOperation = 'lighter';
         // fiammella in testa e fumo (incendio)
+        if (flame.length) lightOn();
         for (const f of flame) {
           const sv = f.age / f.life;
-          if (f.smoke) { blob([70, 90, 120], f.x, f.y, f.r * (1 + 2.2 * sv), 0.1 * (1 - sv) * A, f.z); continue; }
+          if (f.smoke) { ctx.globalCompositeOperation = 'screen'; blob([70, 90, 120], f.x, f.y, f.r * (1 + 2.2 * sv), 0.1 * (1 - sv) * A, f.z); continue; }
           // fuoco: cuore bianco piccolo, poi giallo, arancio e rosso ben presenti; sfumato, non a pallini
-          const c = sv < 0.15 ? mix3([255, 236, 170], [255, 190, 60], sv / 0.15)
-            : sv < 0.5 ? mix3([255, 190, 60], [255, 105, 20], (sv - 0.15) / 0.35)
-            : mix3([255, 105, 20], [190, 30, 8], (sv - 0.5) / 0.5);
-          const a = (sv < 0.1 ? sv / 0.1 : 1) * Math.pow(1 - sv, 1.1) * A;
+          const c = sv < 0.15 ? mix3([255, 200, 48], [255, 128, 0], sv / 0.15)
+            : sv < 0.5 ? mix3([255, 128, 0], [255, 48, 0], (sv - 0.15) / 0.35)
+            : mix3([255, 48, 0], [190, 0, 0], (sv - 0.5) / 0.5);
+          const a = (sv < 0.1 ? sv / 0.1 : 1) * Math.pow(1 - sv, 1.1) * A; if (a < 0.03) continue;
           // un po' di colore "coprente" per non sparire sull'azzurro, ma largo e morbido
           ctx.globalCompositeOperation = 'source-over';
-          blob(q8(mix3(c, [120, 30, 5], 0.25)), f.x, f.y, f.r * 1.6, a * 0.18, f.z);
-          ctx.globalCompositeOperation = 'lighter';
-          blob(q8(c), f.x, f.y, f.r * 1.25 * (1 - 0.3 * sv), a * 0.42, f.z);
-          blob([255, 120, 30], f.x, f.y, f.r * 2.6, a * 0.08, f.z);
-          if (sv < 0.25) blob([255, 248, 225], f.x, f.y, f.r * 0.55, a * 0.4 * (1 - sv / 0.25), f.z);
+          blob([200, 24, 0], f.x, f.y, f.r * 1.5 * (1 - 0.45 * sv), a * 0.24, f.z);
+          ctx.globalCompositeOperation = 'screen';
+          blob(q8(c), f.x, f.y, f.r * 1.25 * (1 - 0.6 * sv), a * 0.46, f.z);
+          if (f.seed % 1 < 0.2) blob([255, 48, 0], f.x, f.y, f.r * 2.3, a * 0.17, f.z);   // alone rosso: pochi ma pieni, altrimenti vira al verde
+          if (sv < 0.4) blob([255, 222, 110], f.x, f.y, f.r * 0.8, a * 0.34 * (1 - sv / 0.4), f.z);
         }
+        if (flame.length) { lightOff('source-over'); ctx.globalCompositeOperation = 'lighter'; }
       }
 
       // esplosione e fiammifero
@@ -2106,43 +2186,69 @@ class Component extends DCLogic {
       }
       ctx.restore();
       ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-      // bordi sfumati nel nero: fumo, scintille e bagliori si spengono dolcemente prima del bordo, mai tagliati
-      {
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        const W = cv.width, H = cv.height, f = Math.round(Math.min(W, H) * 0.09);
-        const edge = (x0, y0, x1, y1, rx, ry, rw, rh) => {
-          const g = ctx.createLinearGradient(x0, y0, x1, y1);
-          g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.35, 'rgba(0,0,0,0.75)'); g.addColorStop(1, 'rgba(0,0,0,0)');
-          ctx.fillStyle = g; ctx.fillRect(rx, ry, rw, rh);
-        };
-        edge(0, 0, 0, f, 0, 0, W, f); edge(0, H, 0, H - f, 0, H - f, W, f);
-        edge(0, 0, f, 0, 0, 0, f, H); edge(W, 0, W - f, 0, W - f, 0, f, H);
+      zNow = zpx;
+    };
+
+    // ---- bordi: una sola maschera arrotondata e molto graduale, creata una volta sola.
+    // Tutto (corpo, fumo, scintille, luci) si spegne nel nero prima del bordo: mai un taglio, mai un rettangolo.
+    let zNow = null, mask = null, maskK = 0;
+    const edges = () => {
+      const W = cv.width, H = cv.height, ar = Math.round(W / H * 100);
+      if (!mask || maskK !== ar) {
+        maskK = ar; const mh = 256, mw = Math.max(64, Math.round(mh * W / H));
+        mask = document.createElement('canvas'); mask.width = mw; mask.height = mh;
+        const g = mask.getContext('2d'), im = g.createImageData(mw, mh), d = im.data, f = mh * 0.115, rad = mh * 0.2, in0 = f + rad;
+        for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) {
+          const px = Math.max(0, in0 - Math.min(x, mw - 1 - x)), py = Math.max(0, in0 - Math.min(y, mh - 1 - y));
+          const u = clamp((Math.hypot(px, py) - rad) / f, 0, 1), a = u * u * u * (u * (u * 6 - 15) + 10);
+          d[(y * mw + x) * 4 + 3] = a >= 0.995 ? 255 : clamp(a * 255 + (Math.random() - 0.5) * 1.6, 0, 255);
+        }
+        g.putImageData(im, 0, 0);
       }
-      if (zpx) {
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(mask, 0, 0, W, H);
+      const Z = self._zone, zpx = zNow;
+      if (zpx && Z) {
         // angolo coperto: nero pieno sulla zona, che sfuma dolcemente verso il resto della scena
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
         const r0 = Math.hypot(zpx.w, zpx.h), r1 = r0 * 2.2;
         const g = ctx.createRadialGradient(zpx.cx, zpx.cy, 0, zpx.cx, zpx.cy, r1);
         g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(r0 / r1, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch);
+        ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
         if (Z.show) {
           // anteprima: dove mettere il nastro
           ctx.setLineDash([10, 8]); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,220,120,0.95)';
           ctx.strokeRect(zpx.x + 2, zpx.y + 2, zpx.w - 4, zpx.h - 4); ctx.setLineDash([]);
         }
       }
+      ctx.restore();
     };
 
-    let last = performance.now(), slow = 0;
+    // ---- fluidita': se l'iPad non sta dietro si abbassa di un livello; se abbassare non aiuta si torna su
+    let qSum = 0, qN = 0, qWait = 90, qPrev = 0, qFail = 0;
+    self._q = () => ({ livello: ql + 1, fps: Math.round(fpsV), immagini: spriteN });
+    let fpsV = 60;
+    const adapt = (ms) => {
+      if (ms <= 0 || ms > 250) { qSum = 0; qN = 0; return; }   // pausa o cambio di app: non conta
+      fpsV += (1000 / ms - fpsV) * 0.03;
+      if (qWait > 0) { qWait--; return; }
+      qSum += ms; if (++qN < 90) return;
+      const avg = qSum / qN; qSum = 0; qN = 0;
+      if (qPrev && avg > qPrev * 0.93) { qPrev = 0; if (++qFail >= 1) { ql = Math.max(0, ql - 1); qFail = 99; } return; }
+      qPrev = 0;
+      if (qFail < 99 && avg > 19.5 && ql < QL.length - 1) { qPrev = avg; ql++; qWait = 20; }
+    };
+
+    let last = performance.now();
     const loop = (now) => {
       if (!self._cv) { self._raf = null; return; }
       self._raf = requestAnimationFrame(loop);
-      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
-      slow = dt > 0.022 ? slow + 1 : Math.max(0, slow - 1);
-      if (slow > 45) slow = 0;
+      const raw = now - last, dt = Math.min(0.05, Math.max(0, raw / 1000)); last = now;
+      adapt(raw); tickN++;
       step(dt);
       draw();
       self._fxDraw(dt);
+      edges();
     };
     this._raf = requestAnimationFrame(loop);
   }
@@ -2156,7 +2262,10 @@ class Component extends DCLogic {
     // impostazioni prima di start(): { grandezza: 5/3 } = creatura piu' grande di 2/3
     config(p) { Object.assign(wisp.props, p || {}); },
     start(canvas) { wisp._cv = canvas; wisp._audio(); wisp._run(); },
-    unlockAudio() { wisp._audio(); },
+    unlockAudio(fresh) { wisp._unlock(!!fresh); },
+    audioState() { return wisp._ac ? wisp._ac.state : 'none'; },
+    testSound() { wisp._audio(); wisp._play('ciao'); },
+    quality() { return wisp._q ? wisp._q() : null; },
     // angolo coperto: { on, corner: 'tr'|'tl'|'br'|'bl', w, h (dp), show }
     setZone(z) { wisp._zone = z; },
     setTrail(n) { wisp._trail = n; },
@@ -2171,7 +2280,7 @@ class Component extends DCLogic {
       if (cmd === 'depulso' || cmd === 'stupeficium') { if (idle && wisp._throw) { wisp._spell('depulso'); wisp._throw(); } return; }
       if (wisp._spell && (cmd === 'finite' || cmd === 'stop' || (idle && (cmd === 'crucio' || cmd === 'incendio' || cmd === 'gelatina' || cmd === 'accio')))) wisp._spell(cmd === 'stop' ? 'finite' : cmd);
       if (cmd === 'crucio') wisp._crucioCmd = true;
-      else if (cmd === 'finite' || cmd === 'stop') wisp._stopCmd = true;
+      else if (cmd === 'finite' || cmd === 'stop') { if (wisp._unthrow) wisp._unthrow(); wisp._stopCmd = true; }
       else if (cmd === 'ciao') wisp._ciaoCmd = true;
       else if (FXK[cmd]) wisp._fxCmd = cmd;
     },
@@ -2179,6 +2288,6 @@ class Component extends DCLogic {
     mode() { return wisp._S ? wisp._S.mode : null; },
     // l'animazione la mette in pausa la WebView stessa; qui solo l'audio
     pause() { if (wisp._ac) { try { wisp._ac.suspend(); } catch (e) {} } },
-    resume() { if (wisp._ac) { try { wisp._ac.resume(); } catch (e) {} } }
+    resume() { wisp._wake(); }
   };
 })();

@@ -1313,7 +1313,42 @@ class Component extends DCLogic {
     };
 
     // ---- COLPO DI MAGIA: flash bianco + scintille sempre diverse
-    let mfl = 0, msp = [], mq = [], mlast = 0, flashImg = null;
+    let msp = [], mq = [], mlast = 0, hitT = -1, hitK = 'finite', thr = -1, z0 = 0;
+    // un colore per incantesimo: [rgb, tinta delle scintille]
+    const COL = { crucio: ['255,40,50', 355], incendio: ['255,135,25', 28], gelatina: ['180,85,255', 275], accio: ['255,205,55', 46],
+      finite: ['70,190,255', 202], depulso: ['190,215,255', 222], expecto: ['150,240,255', 188] };
+    const art = {};   // immagini del colpo, create una sola volta per colore
+    const make = (rgb, stops) => { const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
+      const q = g.createRadialGradient(256, 256, 0, 256, 256, 256); stops.forEach((s) => q.addColorStop(s[0], 'rgba(' + (s[2] || rgb) + ',' + s[1] + ')'));
+      g.fillStyle = q; g.fillRect(0, 0, 512, 512); return c; };
+    const hit = (dt, X, Y, U) => {
+      if (hitT < 0) return; hitT += dt; if (hitT > 0.95) { hitT = -1; return; }
+      const rgb = COL[hitK][0], W = cv.width, H = cv.height;
+      const a = art[hitK] || (art[hitK] = {
+        core: make(rgb, [[0, 1, '255,255,255'], [0.14, 0.9, '255,255,255'], [0.32, 0.75], [0.6, 0.25], [1, 0]]),
+        ring: make(rgb, [[0, 0], [0.55, 0], [0.72, 0.35], [0.8, 0.9], [0.87, 0.3], [1, 0]]) });
+      const draw1 = (img, r, al) => { if (al <= 0.01) return; ctx.globalAlpha = Math.min(1, al); ctx.drawImage(img, X - r, Y - r, 2 * r, 2 * r); };
+      ctx.globalCompositeOperation = 'lighter';
+      // 1) impatto: lampo su Piwo e luce tenue nel box
+      const i = Math.min(1, hitT / 0.04) * Math.max(0, 1 - hitT / 0.35);
+      draw1(a.core, U * (1.6 + hitT * 4), i); draw1(a.core, Math.max(W, H) * 0.8, i * 0.3);
+      // 2) onda
+      const w = (hitT - 0.08) / 0.75;
+      if (w > 0 && w < 1) draw1(a.ring, U * (1 + 4.2 * (1 - Math.pow(1 - w, 3))), Math.pow(1 - w, 1.6));
+      ctx.globalAlpha = 1;
+      if (thr < 0 && hitT < 0.3) { C.x += Math.sin(hitT * 90) * 5 * (1 - hitT / 0.3); }   // sobbalzo
+    };
+    // DEPULSO / STUPEFICIUM: l'opposto di Accio, scaraventato in fondo al box
+    self._throw = () => { thr = 0; z0 = C.z; };
+    const fling = (dt) => {
+      if (thr < 0) return; thr += dt;
+      if (thr > 2.6 || S.mode !== 'normal') { thr = -1; S.squint = 0; return; }
+      const u = Math.min(1, thr / 0.45), out = 1 - Math.pow(1 - u, 3), far = DEPTH * 0.98;
+      const bounce = thr > 0.45 ? Math.exp(-(thr - 0.45) * 4) * Math.sin((thr - 0.45) * 16) * 60 : 0;
+      C.z = C.tz = Math.min(DEPTH, z0 + (far - z0) * out - Math.abs(bounce));
+      C.x += (VX - C.x) * Math.min(1, dt * 3); C.tx = C.x; C.ty = C.y; C.vx = C.vy = C.vz = 0;
+      S.squint = thr < 1.4 ? 1 : 0; Bh.kind = 'face'; Bh.t = 0;
+    };
     const MR = (a, b) => a + Math.random() * (b - a);
     const spr = ['255,255,255', '255,226,150', '150,235,255', '215,180,255'].map((rgb) => {
       const c = document.createElement('canvas'); c.width = c.height = 96; const g = c.getContext('2d');
@@ -1344,14 +1379,14 @@ class Component extends DCLogic {
       ctx.drawImage(spr[Math.abs(Math.floor(seed * 7)) % spr.length], X - d / 2, Y - d / 2, d, d);
       ctx.globalAlpha = 1;
     };
-    self._spell = () => {
+    self._spell = (kind) => {
       const now = performance.now(); if (mlast && now - mlast < 1000) return; mlast = now;
-      mfl = 1; mq = []; self._spells = (self._spells || 0) + 1;
+      hitK = COL[kind] ? kind : 'finite'; hitT = 0; mq = []; self._spells = (self._spells || 0) + 1;
       const waves = Math.floor(MR(1, 4));
       for (let w = 0; w < waves; w++) {
         const type = Math.floor(MR(0, 5)), dir = MR(0, 7), wide = Math.random() < 0.5 ? MR(0.5, 1.8) : 6.28;
         const n = Math.floor(MR(16, 30)), spd = MR(0.4, 5), tw = MR(-0.09, 0.09);
-        const hue = [50, 190, 45, 280, 0][Math.floor(MR(0, 5))], sat = Math.random() < 0.4 ? 0 : 100;
+        const hue = COL[hitK][1], sat = Math.random() < 0.15 ? 0 : 100;
         mq.push({ wait: 0.18 + w * MR(0.15, 0.4), go() {
           for (let i = 0; i < n; i++) msp.push({ type: type, a: dir + MR(-wide / 2, wide / 2), r: MR(1.0, type === 3 ? 2.8 : 2.0),
             v: type === 3 ? MR(0, 0.006) : spd * MR(0.006, 0.028), tw: type === 2 ? tw * MR(0.5, 1.5) : 0,
@@ -1380,7 +1415,7 @@ class Component extends DCLogic {
       } catch (e) {}
     };
     self._setHidden = (on) => { self._hidden = !!on; apT = -1; };
-    self._appear = () => { if (!self._hidden || apT >= 0) return false; apT = 0; apStart = performance.now(); mfl = 1; msp = []; mq = []; chime(); return true; };
+    self._appear = () => { if (!self._hidden || apT >= 0) return false; apT = 0; apStart = performance.now(); hitK = 'expecto'; hitT = 0; msp = []; mq = []; chime(); return true; };
     const emerge = (dt) => {
       if (!self._hidden) return;
       // tenuta ferma al centro finche' e' nascosta o sta uscendo
@@ -1395,7 +1430,7 @@ class Component extends DCLogic {
       const off = loose * (floor - Y + 4 * U * stretch);
       if (u < 1) {
         // UN solo disegno per fotogramma (niente fettine, quindi niente righe): la luce cresce dal terreno
-        const hw = Math.min(3.4 * U, X, W - X), hh = Math.min(3.8 * U, Y, H - Y), Q = 0.6;
+        const hw = Math.min(3.4 * U, X, W - X), hh = Math.min(3.8 * U, Y, H - Y), Q = 1;
         const bw = Math.ceil(2 * hw * Q), bh = Math.ceil(2 * hh * Q);
         if (!buf) buf = document.createElement('canvas');
         if (buf.width !== bw || buf.height !== bh) { buf.width = bw; buf.height = bh; }
@@ -1464,6 +1499,7 @@ class Component extends DCLogic {
       }
       const W = cv.width, H = cv.height;
       ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+      hit(dt, X0, Y0, U); fling(dt);
       // scintille, luci e terreno che arrivano al margine sfumano nel nero
       const m = Math.round(Math.min(W, H) * 0.14);
       [[0, 0, 0, m, 0, 0, W, m], [0, H, 0, H - m, 0, H - m, W, m], [0, 0, m, 0, 0, 0, m, H], [W, 0, W - m, 0, W - m, 0, m, H]].forEach((e) => {
@@ -1471,31 +1507,12 @@ class Component extends DCLogic {
         g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.35, 'rgba(0,0,0,0.7)'); g.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = g; ctx.fillRect(e[4], e[5], e[6], e[7]);
       });
-      // FLASH: riempie tutto lo schermo, sfumato solo sui lati e negli angoli (disegnato dopo la sfumatura dei bordi)
-      if (mfl > 0.01) {
-        const fw = 160, fh = Math.max(16, Math.round(160 * H / W));
-        if (!flashImg || flashImg.height !== fh) {
-          flashImg = document.createElement('canvas'); flashImg.width = fw; flashImg.height = fh;
-          const g = flashImg.getContext('2d'), im = g.createImageData(fw, fh), d = im.data;
-          const soft = fh * 0.13, rad = fh * 0.28;
-          for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) {
-            // distanza verso l'interno da un rettangolo con angoli molto arrotondati
-            const qx = Math.abs(x + 0.5 - fw / 2) - (fw / 2 - rad), qy = Math.abs(y + 0.5 - fh / 2) - (fh / 2 - rad);
-            const out = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rad;
-            const v = Math.max(0, Math.min(1, -out / soft)), k = (y * fw + x) * 4;
-            d[k] = d[k + 1] = d[k + 2] = 255; d[k + 3] = Math.round(255 * v * v * (3 - 2 * v));
-          }
-          g.putImageData(im, 0, 0);
-        }
-        ctx.globalAlpha = Math.min(1, mfl); ctx.drawImage(flashImg, 0, 0, W, H); ctx.globalAlpha = 1;
-      }
       ctx.restore();
-      mfl *= Math.pow(0.86, f);
     };
 
     // ---- draw(): disegno
     const draw = () => {
-      const dpr = Math.min(self._q || 1.25, window.devicePixelRatio || 1); // 1.5: fluido anche sui telefoni
+      const dpr = Math.min(1.5, window.devicePixelRatio || 1); // 1.5: fluido anche sui telefoni
       const rect = cv.getBoundingClientRect();
       const cssW = Math.max(cv.clientWidth, rect.width), cssH = Math.max(cv.clientHeight, rect.height);
       if (!cssW || !cssH) return;
@@ -2122,7 +2139,7 @@ class Component extends DCLogic {
       self._raf = requestAnimationFrame(loop);
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
       slow = dt > 0.022 ? slow + 1 : Math.max(0, slow - 1);
-      if (slow > 45) { self._q = Math.max(0.85, (self._q || 1.25) - 0.2); slow = 0; }
+      if (slow > 45) slow = 0;
       step(dt);
       draw();
       self._fxDraw(dt);
@@ -2151,7 +2168,8 @@ class Component extends DCLogic {
       if (cmd === 'expecto') { if (wisp._appear) wisp._appear(); return; }
       if (wisp._hidden) return;   // nascosta: ascolta solo Expecto Fatuus
       const idle = wisp._S && wisp._S.mode === 'normal';
-      if (wisp._spell && (cmd === 'finite' || cmd === 'stop' || (idle && (cmd === 'crucio' || cmd === 'incendio' || cmd === 'gelatina' || cmd === 'accio')))) wisp._spell();
+      if (cmd === 'depulso' || cmd === 'stupeficium') { if (idle && wisp._throw) { wisp._spell('depulso'); wisp._throw(); } return; }
+      if (wisp._spell && (cmd === 'finite' || cmd === 'stop' || (idle && (cmd === 'crucio' || cmd === 'incendio' || cmd === 'gelatina' || cmd === 'accio')))) wisp._spell(cmd === 'stop' ? 'finite' : cmd);
       if (cmd === 'crucio') wisp._crucioCmd = true;
       else if (cmd === 'finite' || cmd === 'stop') wisp._stopCmd = true;
       else if (cmd === 'ciao') wisp._ciaoCmd = true;

@@ -143,6 +143,7 @@
     if (!full) return null;
     // «Expecto Fatuus» (la voce italiana lo scrive in tanti modi: espetto, aspetto, fatuo...)
     if (/(ex|es|ecs|eks|as)pe[ck]?t{1,2}o?(fa|va)t{1,2}u/.test(full.replace(/ /g, ''))) return 'expecto';
+    if (/depuls|stupef|stupidfic|stupefi/.test(full.replace(/ /g, ''))) return 'depulso';
     let cmd = checkPhrases(full);
     if (cmd) return cmd;
     cmd = bestForWord(full, false, 1, full.indexOf(' ') >= 0);
@@ -162,7 +163,8 @@
     ['crucio', 'Crucio', ['Crucio', 'Echo Insania']],
     ['finite', 'Finite', ['Finite', 'Finite Incantatem']],
     ['ciao', 'Ciao', ['Ciao']],
-    ['expecto', 'Expecto Fatuus', ['Expecto Fatuus']]
+    ['expecto', 'Expecto Fatuus', ['Expecto Fatuus']],
+    ['depulso', 'Depulso / Stupeficium', ['Depulso', 'Stupeficium']]
   ];
   const api = { checkText: checkText, LIST: LIST };
   if (typeof module !== 'undefined') module.exports = api; else window.VoiceMatch = api;

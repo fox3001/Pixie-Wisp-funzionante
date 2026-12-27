@@ -90,13 +90,15 @@
 
 <div id="menu" role="dialog" aria-label="Menu">
   <div class="top">
-    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 26/12 scintille</span></h1>
+    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 26/12 colpo magico</span></h1>
     <button class="primary" id="back">Torna al wisp</button>
   </div>
   <div class="grid">
     <div class="card">
       <h2>Prova le reazioni</h2>
       <div class="row" id="cmd-buttons"></div>
+      <p class="hint">Incantesimi attivi</p>
+      <div id="spell-switches"></div>
       <div class="row">
         <span class="label">Creatura nascosta<br><span class="hint">lo schermo resta nero finché non dici «Expecto Fatuus» (tasto 8)</span></span>
         <label class="switch"><input type="checkbox" id="hide-on"><span></span></label>
@@ -173,14 +175,14 @@
 </div>
 
 <script src="lament.js"></script>
-<script src="voice.js?v=5"></script>
-<script src="engine.js?v=14"></script>
+<script src="voice.js?v=15"></script>
+<script src="engine.js?v=15"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
   // comandi: [azione, nome]; tasti che manda l'app Pixie Remote
   const ACTIONS = VoiceMatch.LIST.map((c) => [c[0], c[1]]);
-  const KEYNUM = { crucio: '1', finite: '2', ciao: '3', incendio: '4', gelatina: '5', accio: '6', vieni: '7', expecto: '8' };
+  const KEYNUM = { crucio: '1', finite: '2', ciao: '3', incendio: '4', gelatina: '5', accio: '6', vieni: '7', expecto: '8', depulso: '9' };
   const load = (k, d) => { try { const v = localStorage.getItem('pw-' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
   const save = (k, v) => { try { localStorage.setItem('pw-' + k, JSON.stringify(v)); } catch (e) {} };
   const cfg = {
@@ -190,15 +192,16 @@
     voice: load('voice', false),       // voce: spenta di base in Safari
     hide: load('hide', false),
     zone: load('zone', { on: false, corner: 'tr' }),
+    off: load('off', {}),
     trail: load('trail', 2),
     mrg: load('mrg', 2)
   };
 
   // tasti 1-7 gia' assegnati; "stop" si chiama ora "finite"
   for (const c in cfg.keys) if (cfg.keys[c].action === 'stop') cfg.keys[c].action = 'finite';
-  if (load('keysV', 0) < 3) {
+  if (load('keysV', 0) < 4) {
     for (const a in KEYNUM) { const code = 'Digit' + KEYNUM[a]; if (!cfg.keys[code]) cfg.keys[code] = { action: a, name: KEYNUM[a] }; }
-    save('keys', cfg.keys); save('keysV', 3);
+    save('keys', cfg.keys); save('keysV', 4);
   }
 
   // ---- margine dai bordi: [sopra, sotto, lati] in px
@@ -224,6 +227,7 @@
   const run = (cmd) => {
     const now = Date.now();
     if (cmd === lastCmd && now - lastAt < 1500) return;
+    if (cfg.off[cmd]) return;   // incantesimo disattivato dal menu
     lastCmd = cmd; lastAt = now;
     Wisp.command(cmd);
   };
@@ -312,6 +316,14 @@
     const b = document.createElement('button'); b.textContent = label;
     b.onclick = () => { closeMenu(); lastCmd = ''; run(act); };
     $('cmd-buttons').appendChild(b);
+  }
+  for (const c of VoiceMatch.LIST) {   // un interruttore per ogni incantesimo
+    const row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = '<span class="label"></span><label class="switch"><input type="checkbox"><span></span></label>';
+    row.firstChild.textContent = c[1];
+    const box = row.querySelector('input'); box.checked = !cfg.off[c[0]];
+    box.onchange = () => { cfg.off[c[0]] = !box.checked; save('off', cfg.off); };
+    $('spell-switches').appendChild(row);
   }
   for (const c of VoiceMatch.LIST) {
     const tr = document.createElement('tr');

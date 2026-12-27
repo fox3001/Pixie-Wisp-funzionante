@@ -33,8 +33,8 @@
         height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--mt) - var(--mb)); }
   /* La modalità film resta nella pagina: niente lettore video nativo, che su iPad
      prende il controllo del fullscreen e impedisce alla pagina di ricevere i tasti HID. */
-  html.film-mode #cv, html.immersive-mode #cv { left: 0; top: 0; width: 100vw; height: 100vh; height: 100dvh; }
-  html.film-mode, html.immersive-mode { --mt: 0px; --mb: 0px; --ms: 0px; }
+  html.film-mode #cv { left: 0; top: 0; width: 100vw; height: 100vh; height: 100dvh; }
+  html.film-mode { --mt: 0px; --mb: 0px; --ms: 0px; }
   /* Elemento di focus invisibile: mantiene attivo il destinatario dei tasti HID Bluetooth. */
   #key-capture { position: fixed; left: -100px; top: 0; width: 1px; height: 1px; opacity: 0;
                  pointer-events: none; overflow: hidden; }
@@ -249,10 +249,28 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { keepAwake(); Wisp.resume(); if (cfg.voice) startVoice(); } else Wisp.pause(); });
 
   // ---- avvio: un tocco sblocca l'audio
-  // Schermo immersivo interno: evita il fullscreen nativo di iPadOS e la sua X.
-  const isFull = () => document.documentElement.classList.contains('immersive-mode');
+  // ---- schermo intero: su iPad nasconde la barra di Safari (indirizzo, pulsanti) e la barra di stato.
+  // Si puo' chiedere solo dopo un tocco: lo rifa' a ogni tocco se nel frattempo e' uscita.
+  const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement || document.webkitCurrentFullScreenElement);
+  // tutti i tentativi nello stesso tocco (Safari accetta la richiesta solo durante il tocco)
   let fullErr = '';
-  const goFull = () => { document.documentElement.classList.add('immersive-mode'); focusKeyCapture(); status(); };
+  const goFull = () => {
+    if (isFull()) return;
+    const tried = [];
+    for (const el of [document.documentElement, document.body, $('cv')]) {
+      for (const name of ['webkitRequestFullscreen', 'webkitRequestFullScreen', 'requestFullscreen']) {
+        const f = el[name];
+        if (typeof f !== 'function') continue;
+        tried.push(name);
+        try {
+          const r = f.call(el);
+          if (r && r.catch) r.catch((e) => { fullErr = name + ': ' + ((e && e.message) || 'rifiutato'); status(); });
+          return;
+        } catch (e) { fullErr = name + ': ' + ((e && e.message) || 'errore'); }
+      }
+    }
+    if (!tried.length) fullErr = 'questo browser non permette lo schermo intero alle pagine (fullscreenEnabled=' + (document.fullscreenEnabled || document.webkitFullscreenEnabled || false) + ')';
+  };
   // MODALITA' FILM: espande il canvas dentro la pagina. Non usare il fullscreen
   // del tag video: iOS trasferisce il video al player nativo e la pagina perde i tasti Bluetooth.
   let filmMode = false;
@@ -261,7 +279,7 @@
     document.documentElement.classList.toggle('film-mode', filmMode);
     $('film-btn').textContent = filmMode ? 'Esci dalla modalità film' : 'Modalità film';
     closeMenu();
-    if (filmMode) document.documentElement.classList.add('immersive-mode');
+    if (filmMode) goFull();
     focusKeyCapture();
     status();
   };
@@ -288,7 +306,7 @@
   const openMenu = () => { menu.classList.add('open'); status(); renderMap(); };
   const closeMenu = () => { menu.classList.remove('open'); stopLearn(); focusKeyCapture(); };
   let tapT = 0, tapX = 0, tapY = 0;
-  $('cv').addEventListener('click', () => { focusKeyCapture(); });
+  $('cv').addEventListener('click', () => goFull());
   $('cv').addEventListener('pointerdown', (e) => {
     Wisp.unlockAudio();
     focusKeyCapture();
@@ -297,7 +315,7 @@
     tapT = now; tapX = e.clientX; tapY = e.clientY;
   });
   $('back').onclick = () => { closeMenu(); goFull(); };
-  $('full-btn').onclick = () => { closeMenu(); document.documentElement.classList.toggle('immersive-mode'); focusKeyCapture(); status(); $('full-btn').textContent = isFull() ? 'Esci da schermo intero' : 'Vai a schermo intero'; };
+  $('full-btn').onclick = () => { closeMenu(); goFull(); };
   $('film-btn').onclick = film;
   document.addEventListener('fullscreenchange', () => { status(); focusKeyCapture(); });
   document.addEventListener('webkitfullscreenchange', () => { status(); focusKeyCapture(); });
@@ -428,8 +446,8 @@
   const setStatus = (el, text, ok) => { el.textContent = text; el.className = 'status ' + (ok ? 'ok' : 'warn'); };
   const status = () => {
     const fs = isFull();
-    setStatus($('st-full'), fs ? 'Attivo (pagina)' : 'Spento', fs);
-    $('fs-why').textContent = 'Modalità immersiva interna: evita la X del fullscreen iPad.';
+    setStatus($('st-full'), fs ? 'Attivo' : 'Spento', fs);
+    $('fs-why').textContent = fs ? '' : (fullErr ? 'Safari ha risposto: ' + fullErr : '');
     setStatus($('st-wake'), wake ? 'Attivo' : ('wakeLock' in navigator ? 'Non attivo' : 'Imposta Blocco automatico: Mai'), !!wake);
     const m = { on: 'In ascolto', off: cfg.voice ? 'In ripartenza' : 'Spento', denied: 'Permesso negato', none: 'Non disponibile in questo browser' }[micState];
     setStatus($('st-mic'), m, micState === 'on');

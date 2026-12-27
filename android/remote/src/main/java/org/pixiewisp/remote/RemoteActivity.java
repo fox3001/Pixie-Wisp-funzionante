@@ -48,7 +48,7 @@ import java.util.concurrent.Executor;
 public class RemoteActivity extends Activity {
 
     // tasti HID (tabella "Keyboard/Keypad"): 1 ... 7
-    private static final byte KEY_1 = 0x1E, KEY_2 = 0x1F, KEY_3 = 0x20, KEY_4 = 0x21, KEY_5 = 0x22, KEY_6 = 0x23, KEY_7 = 0x24;
+    private static final byte KEY_1 = 0x1E, KEY_2 = 0x1F, KEY_3 = 0x20, KEY_4 = 0x21, KEY_5 = 0x22, KEY_6 = 0x23, KEY_7 = 0x24, KEY_8 = 0x25;
     private static final int REQ_PERMS = 1, REQ_ENABLE = 2;
 
     // tastiera standard con Report ID 1: [modificatori, riservato, 6 tasti]
@@ -393,7 +393,7 @@ public class RemoteActivity extends Activity {
         pad.addView(row(bigButton("Incendio", Color.parseColor("#FFA24A"), KEY_4), bigButton("Gelatina", Color.parseColor("#B98CFF"), KEY_5)));
         pad.addView(row(bigButton("Accio", Color.parseColor("#FFD36B"), KEY_6), bigButton("Vieni qui", Color.parseColor("#6FE3D2"), KEY_7)));
         pad.addView(row(bigButton("Crucio", Color.parseColor("#FF7A5C"), KEY_1), bigButton("Ciao", Color.parseColor("#7EE2A8"), KEY_3)));
-        pad.addView(row(bigButton("Finite", Color.parseColor("#5FD0FF"), KEY_2)));
+        pad.addView(row(bigButton("Finite", Color.parseColor("#5FD0FF"), KEY_2), bigButton("Expecto Fatuus", Color.parseColor("#E8F6FF"), KEY_8)));
         root.addView(pad);
 
         ScrollView sv = new ScrollView(this);

@@ -1311,6 +1311,35 @@ class Component extends DCLogic {
     // ---- COLPO DI MAGIA: flash bianco + scintille sempre diverse
     let mfl = 0, msp = [], mq = [], mlast = 0, mdiv = null;
     const MR = (a, b) => a + Math.random() * (b - a);
+    const spr = ['255,255,255', '255,226,150', '150,235,255', '215,180,255'].map((rgb) => {
+      const c = document.createElement('canvas'); c.width = c.height = 96; const g = c.getContext('2d');
+      const blob = (rx, ry, ang, a) => {
+        g.save(); g.translate(48, 48); g.rotate(ang); g.scale(rx, ry);
+        const q = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+        q.addColorStop(0, 'rgba(255,255,255,' + a + ')'); q.addColorStop(0.3, 'rgba(' + rgb + ',' + a * 0.7 + ')'); q.addColorStop(1, 'rgba(' + rgb + ',0)');
+        g.fillStyle = q; g.beginPath(); g.arc(0, 0, 1, 0, 7); g.fill(); g.restore();
+      };
+      blob(26, 26, 0, 0.45); blob(48, 2.6, 0, 1); blob(48, 2.6, Math.PI / 2, 1);
+      blob(22, 1.8, Math.PI / 4, 0.8); blob(22, 1.8, -Math.PI / 4, 0.8); blob(9, 9, 0, 1);
+      return c;
+    });
+    // batuffolo di luce sfumata (senza bordi), per scie e fumo
+    const soft = ['255,255,255', '255,226,150', '150,235,255', '215,180,255'].map((rgb) => {
+      const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+      const q = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      [[0, 0.9], [0.15, 0.55], [0.35, 0.26], [0.6, 0.09], [0.8, 0.025], [1, 0]].forEach((k) => q.addColorStop(k[0], 'rgba(' + rgb + ',' + k[1] + ')'));
+      g.fillStyle = q; g.fillRect(0, 0, 128, 128); return c;
+    });
+    const puff = (X, Y, w, h, ang, al, seed) => {
+      ctx.save(); ctx.translate(X, Y); ctx.rotate(ang); ctx.globalAlpha = Math.max(0, Math.min(1, al));
+      ctx.drawImage(soft[Math.abs(Math.floor(seed * 7)) % soft.length], -w / 2, -h / 2, w, h); ctx.restore();
+    };
+    const glint = (X, Y, size, al, seed) => {
+      const tw = 0.6 + 0.4 * Math.sin(performance.now() / 55 + seed * 37), d = size * (0.7 + 0.5 * tw);
+      ctx.globalAlpha = Math.max(0, Math.min(1, al * (0.45 + 0.75 * tw)));
+      ctx.drawImage(spr[Math.abs(Math.floor(seed * 7)) % spr.length], X - d / 2, Y - d / 2, d, d);
+      ctx.globalAlpha = 1;
+    };
     self._spell = () => {
       const now = performance.now(); if (mlast && now - mlast < 1000) return; mlast = now;
       mfl = 1; mq = []; self._spells = (self._spells || 0) + 1;
@@ -1328,7 +1357,7 @@ class Component extends DCLogic {
       }
     };
     // ---- EXPECTO FATUUS: creatura nascosta che poi esce piano piano dal terreno
-    const WAIT = 2.5, RISE = 6, APP = WAIT + RISE + 0.5;   // prima le stelline, poi la salita
+    const WAIT = 1.5, RISE = 4, APP = WAIT + RISE + 0.5;   // prima le stelline, poi la salita
     let apT = -1, buf = null;
     self._setHidden = (on) => { self._hidden = !!on; apT = -1; };
     self._appear = () => { if (!self._hidden || apT >= 0) return false; apT = 0; mfl = 1; msp = []; mq = []; return true; };
@@ -1340,40 +1369,51 @@ class Component extends DCLogic {
       if (apT < 0) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.restore(); return; }
       apT += dt;
       const sm = (v) => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
-      const lit = sm(apT / 3), u = sm((apT - WAIT) / RISE), loose = 1 - u;
+      const lit = sm(apT / 2), u = sm((apT - WAIT) / RISE), loose = 1 - u;
       const U = R * scaleAt(C.z) * view.s, X = view.ox + VX * view.s, Y = view.oy + VY * view.s;
-      const floor = Math.min(H * 0.92, Y + 1.7 * U), stretch = 1 + 0.55 * loose, thin = 1 - 0.45 * loose;
+      const floor = Math.min(H - 0.5 * U, Y + 2 * U), stretch = 1 + 0.55 * loose, thin = 1 - 0.45 * loose;
       const off = loose * (floor - Y + 4 * U * stretch);
-      if (!buf) buf = document.createElement('canvas');
-      if (buf.width !== W || buf.height !== H) { buf.width = W; buf.height = H; }
-      const b = buf.getContext('2d'); b.clearRect(0, 0, W, H); b.drawImage(cv, 0, 0);
-      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
-      if (u >= 1) ctx.drawImage(buf, 0, 0);
-      else if (apT > WAIT) {
-        // sale a fettine orizzontali: stretto, allungato e ondeggiante come fumo di luce
-        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, floor); ctx.clip();
-        ctx.globalAlpha = Math.min(1, 0.25 + u * 1.5);
-        const st = Math.max(3, Math.round(U * 0.09)), half = Math.round(3.5 * U);
-        for (let r = Math.max(0, Math.round(Y - 4.5 * U)); r < Math.min(H, Y + 3 * U); r += st) {
-          const q = (r - Y) / U;
-          const wx = (Math.sin(q * 1.8 - apT * 5) * 0.6 + Math.sin(q * 4.4 + apT * 7) * 0.22) * U * loose;
-          const pinch = thin * (1 + 0.25 * loose * Math.sin(q * 2.8 - apT * 6));
-          ctx.drawImage(buf, X - half, r, 2 * half, st, X - half * pinch + wx, Y + off + (r - Y) * stretch, 2 * half * pinch, st * stretch + 0.6);
+      if (u < 1) {
+        // si copia solo la zona di Piwo, a risoluzione ridotta: molto piu' leggero
+        const hw = 3.6 * U, hh = 4.2 * U, Q = 1, bw = Math.ceil(2 * hw * Q), bh = Math.ceil(2 * hh * Q);
+        if (!buf) buf = document.createElement('canvas');
+        if (buf.width !== bw || buf.height !== bh) { buf.width = bw; buf.height = bh; }
+        const b = buf.getContext('2d');
+        b.imageSmoothingEnabled = true; b.imageSmoothingQuality = 'high';
+        b.globalCompositeOperation = 'source-over'; b.clearRect(0, 0, bw, bh);
+        b.drawImage(cv, X - hw, Y - hh, 2 * hw, 2 * hh, 0, 0, bw, bh);
+        // contorno sfumato: nessun rettangolo nero attorno alla luce
+        b.globalCompositeOperation = 'destination-in'; b.save(); b.translate(bw / 2, bh / 2); b.scale(bw / 2, bh / 2);
+        const m = b.createRadialGradient(0, 0, 0.55, 0, 0, 1);
+        m.addColorStop(0, '#000'); m.addColorStop(1, 'rgba(0,0,0,0)'); b.fillStyle = m; b.fillRect(-1, -1, 2, 2); b.restore();
+        ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+        ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+        if (apT > WAIT) {
+          const N = Math.min(110, Math.ceil(bh / 4)), st = bh / N, dst = 2 * hh / N, rise = Math.min(1, 0.25 + u * 1.5);
+          for (let i = 0; i < N; i++) {
+            const q = (-hh + i * dst) / U;
+            const dy = Y + off + q * U * stretch;
+            const fade = Math.max(0, Math.min(1, (floor - dy) / (0.9 * U) + u * u * u));   // si dissolve nel terreno, senza taglio
+            if (fade <= 0 || dy > H) continue;
+            const wx = (Math.sin(q * 1.8 - apT * 5) * 0.6 + Math.sin(q * 4.4 + apT * 7) * 0.22) * U * loose;
+            const pinch = thin * (1 + 0.25 * loose * Math.sin(q * 2.8 - apT * 6));
+            ctx.globalAlpha = rise * fade;
+            ctx.drawImage(buf, 0, i * st, bw, st, X - hw * pinch + wx, dy, 2 * hw * pinch, dst * stretch + 0.8);
+          }
         }
         ctx.restore();
       }
-      ctx.globalAlpha = 1;
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
       // luce sul terreno
-      const glow = lit * (1 - sm((apT - 7) / 2));
+      const glow = lit * (1 - sm((apT - 4.5) / 1.5));
       ctx.globalCompositeOperation = 'lighter'; ctx.translate(X, floor); ctx.scale(1, 0.18);
       const rg = ctx.createRadialGradient(0, 0, 0, 0, 0, U * 2.2);
       rg.addColorStop(0, 'rgba(160,240,255,' + 0.8 * glow + ')'); rg.addColorStop(1, 'rgba(0,120,255,0)');
       ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(0, 0, U * 2.2, 0, 7); ctx.fill();
       ctx.restore();
       // stelline per tutta l'apparizione: all'inizio invisibili, poi sempre piu' luminose
-      for (let i = 0; i < 3; i++) {
-        if (Math.random() > 0.8) continue;
+      for (let i = 0; i < 2; i++) {
+        if (msp.length > 60) break;
         const ground = apT < WAIT + 0.3 || Math.random() < 0.6;
         const px = MR(-1.8, 1.8), py = ground ? (floor - Y) / U + MR(-0.25, 0.1) : MR(Math.min(1.4, off / U - 2), (floor - Y) / U);
         msp.push({ type: Math.random() < 0.75 ? 0 : 3, a: Math.atan2(py, px), r: Math.hypot(px, py), v: MR(0, 0.008), tw: 0,
@@ -1399,12 +1439,12 @@ class Component extends DCLogic {
         const al = p.amp == null ? p.l : p.amp * Math.sin(Math.PI * (1 - p.l));
         const cs = Math.cos(p.a), sn = Math.sin(p.a), X = X0 + cs * p.r * U, Y = Y0 + sn * p.r * U, z = p.s * (p.amp == null ? p.l : 0.4 + 0.6 * al) * U;
         ctx.strokeStyle = ctx.fillStyle = p.c + al + ')'; ctx.lineWidth = Math.max(1.5, U * 0.025);
-        ctx.beginPath();
-        if (p.type === 0) { ctx.moveTo(X - z, Y); ctx.lineTo(X + z, Y); ctx.moveTo(X, Y - z); ctx.lineTo(X, Y + z); ctx.stroke(); }
-        else if (p.type === 1) { ctx.moveTo(X, Y); ctx.lineTo(X + cs * z, Y + sn * z); ctx.stroke(); }
-        else if (p.type === 4) { ctx.moveTo(X, Y); for (let j = 1; j < 4; j++) ctx.lineTo(X + cs * z * j * 0.6 + MR(-0.06, 0.06) * U, Y + sn * z * j * 0.6 + MR(-0.06, 0.06) * U); ctx.stroke(); }
-        else { ctx.arc(X, Y, Math.max(1.5, z * 0.3), 0, 7); ctx.fill(); }
-        ctx.globalAlpha = 0.3 * al; ctx.beginPath(); ctx.arc(X, Y, Math.max(2, z * 0.6), 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+        if (p.seed == null) p.seed = Math.random() * 9;
+        const d = Math.max(10, z);
+        if (p.type === 0 || p.type === 3) glint(X, Y, d * (p.type === 3 ? 2.2 : 3.6), al, p.seed);
+        else if (p.type === 1) { puff(X, Y, d * 5, d * 0.9, p.a, al, p.seed); glint(X + cs * d, Y + sn * d, d * 1.8, al, p.seed); }   // scia di luce
+        else if (p.type === 2) { puff(X, Y, d * 2.6, d * 2.6, 0, al, p.seed); puff(X, Y, d * 0.8, d * 0.8, 0, al, 0); }               // lucciola
+        else puff(X + Math.sin(p.seed + p.r * 3) * d, Y, d * 4.5, d * 3, p.a + p.r, al * 0.45, p.seed);                              // sbuffo di fumo
       }
       if (mfl > 0.01) { ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = 'rgba(255,255,255,' + mfl + ')'; ctx.fillRect(0, 0, cv.width, cv.height); }
       ctx.restore();

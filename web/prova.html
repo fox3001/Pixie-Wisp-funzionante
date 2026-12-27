@@ -104,7 +104,7 @@
 
 <div id="menu" role="dialog" aria-label="Menu">
   <div class="top">
-    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 orecchio · PROVA</span></h1>
+    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 legno · PROVA</span></h1>
     <button class="primary" id="back">Torna al wisp</button>
   </div>
   <div class="grid">
@@ -696,6 +696,29 @@ class Component extends DCLogic {
         zap: toBuf(mixS(echo(tone(0.35, 1500, 300, 0.22, 25, 0.04), 0.03, 0.4, 2), noise(0.15, 0.3, 0.01, 0.6, 21))),
         purr: toBuf(mixS(tone(0.9, 135, 150, 0.22, 26, 0.03), tone(0.9, 270, 300, 0.06, 26, 0)))
       });
+      // DEPULSO: corpo che sbatte su un'asse di legno. Colpo secco + risonanze del legno che si spengono in fretta,
+      // poi due rimbalzi piu' deboli, a tempo con quelli che si vedono
+      const wood = () => {
+        const n = Math.floor(1.15 * rate), out = new Float32Array(n), r = seeded(4242);
+        const hitW = (at, amp, k) => {
+          const i0 = Math.floor(at * rate), modes = [[92, 13, 0.9], [187, 17, 1], [318, 24, 0.75], [521, 34, 0.5], [874, 52, 0.32], [1390, 80, 0.18]];
+          let y = 0;
+          for (let i = 0; i + i0 < n; i++) {
+            const t = i / rate; let v = 0;
+            for (const m of modes) v += Math.sin(2 * Math.PI * m[0] * k * t) * Math.exp(-m[1] * t) * m[2];
+            y += (r() * 2 - 1 - y) * 0.45;                                   // schiocco del contatto
+            v = v * 0.42 * Math.min(1, t / 0.0012) + y * 1.5 * Math.exp(-t * 170);
+            out[i + i0] += v * amp;
+          }
+        };
+        hitW(0, 1, 1); hitW(0.196, 0.42, 1.07); hitW(0.393, 0.17, 1.12);
+        // il vuoto del box che risponde
+        const d1 = Math.floor(0.023 * rate), d2 = Math.floor(0.041 * rate);
+        for (let i = d2; i < n; i++) out[i] += out[i - d1] * 0.2 + out[i - d2] * 0.13;
+        for (let i = 0; i < n; i++) out[i] = Math.tanh(out[i] * 1.1) * 0.8 * Math.min(1, (n - i) / (0.05 * rate));
+        return out;
+      };
+      this._bank.wood = toBuf(wood());
       // voce "alla Gizmo": sillabe acute con glissando e vibrato, ogni volta diverse
       const syl = (dur, f0, f1, vol, vib, br) => {
         const n = Math.floor(dur * rate), out = new Float32Array(n);
@@ -1999,7 +2022,7 @@ class Component extends DCLogic {
     };
 
     // ---- COLPO DI MAGIA: flash bianco + scintille sempre diverse
-    let msp = [], mq = [], mlast = 0, hitT = -1, hitK = 'finite', thr = -1, z0 = 0;
+    let msp = [], mq = [], mlast = 0, hitT = -1, hitK = 'finite', thr = -1, z0 = 0, knock = false;
     // un colore per incantesimo: [rgb, tinta delle scintille]
     const COL = { crucio: ['255,40,50', 355], incendio: ['255,135,25', 28], gelatina: ['180,85,255', 275], accio: ['255,205,55', 46],
       finite: ['70,190,255', 202], depulso: ['190,215,255', 222], expecto: ['150,240,255', 188] };
@@ -2025,10 +2048,11 @@ class Component extends DCLogic {
       if (thr < 0 && hitT < 0.3) { C.x += Math.sin(hitT * 90) * 5 * (1 - hitT / 0.3); }   // sobbalzo
     };
     // DEPULSO / STUPEFICIUM: l'opposto di Accio, scaraventato in fondo al box
-    self._throw = () => { thr = 0; z0 = C.z; };
+    self._throw = () => { thr = 0; z0 = C.z; knock = false; self._play('whoosh'); };
     const fling = (dt) => {
       if (thr < 0) return; thr += dt;
       if (thr > 2.6 || S.mode !== 'normal') { thr = -1; S.squint = 0; return; }
+      if (!knock && thr >= 0.36) { knock = true; self._play('wood'); }   // tocca il fondo: TOC
       const u = Math.min(1, thr / 0.45), out = 1 - Math.pow(1 - u, 3), far = DEPTH * 0.98;
       const bounce = thr > 0.45 ? Math.exp(-(thr - 0.45) * 4) * Math.sin((thr - 0.45) * 16) * 60 : 0;
       C.z = C.tz = Math.min(DEPTH, z0 + (far - z0) * out - Math.abs(bounce));
@@ -3081,7 +3105,9 @@ class Component extends DCLogic {
   });
   const autoFull = () => { if (!filmMode && !standalone) goFull(); };
   $('back').onclick = () => { closeMenu(); autoFull(); refocus(); };
-  $('full-btn').onclick = () => { if (filmMode) film(); closeMenu(); goFull(); refocus(); };
+  $('full-btn').onclick = () => { if (filmMode) film(); closeMenu(); goFull(); refocus();
+    // se non succede nulla lo si dice, invece di lasciare tutto uguale senza spiegazioni
+    setTimeout(() => { if (!isFull()) note('Qui lo schermo intero non è permesso: apri Piwo dall\'icona sulla Home', 7000); }, 1200); };
   $('film-btn').onclick = film;
   document.addEventListener('fullscreenchange', () => { status(); refocus(); });
   document.addEventListener('webkitfullscreenchange', () => { status(); refocus(); });

@@ -105,7 +105,7 @@
 
 <div id="menu" role="dialog" aria-label="Menu">
   <div class="top">
-    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 orecchio</span></h1>
+    <h1>Pixie Wisp <span style="font-weight:400;font-size:13px">· versione 27/12 legno</span></h1>
     <button class="primary" id="back">Torna al wisp</button>
   </div>
   <div class="grid">
@@ -208,7 +208,7 @@
 <script src="lament.js"></script>
 <script src="voice.js?v=16"></script>
 <script src="orecchio.js?v=1"></script>
-<script src="engine.js?v=16"></script>
+<script src="engine.js?v=17"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -381,7 +381,9 @@
   });
   const autoFull = () => { if (!filmMode && !standalone) goFull(); };
   $('back').onclick = () => { closeMenu(); autoFull(); refocus(); };
-  $('full-btn').onclick = () => { if (filmMode) film(); closeMenu(); goFull(); refocus(); };
+  $('full-btn').onclick = () => { if (filmMode) film(); closeMenu(); goFull(); refocus();
+    // se non succede nulla lo si dice, invece di lasciare tutto uguale senza spiegazioni
+    setTimeout(() => { if (!isFull()) note('Qui lo schermo intero non è permesso: apri Piwo dall\'icona sulla Home', 7000); }, 1200); };
   $('film-btn').onclick = film;
   document.addEventListener('fullscreenchange', () => { status(); refocus(); });
   document.addEventListener('webkitfullscreenchange', () => { status(); refocus(); });

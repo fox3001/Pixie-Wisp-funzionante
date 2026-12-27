@@ -330,7 +330,7 @@
   let filmMode = false;
   const film = () => {
     filmMode = !filmMode;
-    if (filmMode) {
+    if (filmMode && isFull()) {
       try {
         if (document.exitFullscreen) document.exitFullscreen();
         else if (document.webkitExitFullscreen) document.webkitExitFullscreen();

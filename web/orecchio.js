@@ -16,13 +16,12 @@
   };
   // valgono solo se dette DA SOLE, tra due silenzi
   const SOLO = {
-    accio: ['faccio', "anch'io", 'agio', 'acsi', 'a su', 'laccio', 'caccio'], crucio: ['tuccio', 'cucù', 'crucis'],
+    accio: ['faccio', 'acsi', 'a su', 'laccio', 'caccio'], crucio: ['tuccio', 'cucù', 'crucis'],
     ciao: ['ciò', 'cio', 'so', 'ciò più', 'so più', 'cia'], depulso: ['superfici', 'superficie', 'di polso'], incendio: ['incentivo', 'incendi'],
     vieni: ['tieni qui', 'vai tieni qui'], expecto: ['aspetto fa tu', 'fa tusk', 'e fa tu', 'rispetto fa tusk', 'rispetto fa tu'], finite: ['finiti', 'limite']
   };
   // parole normali: servono da "esca", cosi' una frase qualsiasi non viene scambiata per un incantesimo
   const OTHER = ("faccio braccio laccio ghiaccio spaccio anch'io agio ho o a e è il la lo le i gli un una di da in con su per tra che chi non si ci mi ti vi se ma più come cosa questo questa quello quella sono sei siamo hanno ha abbiamo fare fatto fatta detto tutto tutti tutte bene adesso ora qui dentro dietro sotto sopra tavolo scatola vetro buio luce notte magia mago bacchetta bambini signori buonasera benvenuti guardate guarda vedete attenzione silenzio piano ancora sempre poi quando dove perché allora dunque ecco viene vengono venite venire vicino tieni so ciò cioè dio finito finita finiti finire fine fino infinite limite incendi incidente incentivo incantesimi incantesimo accende accendere spegne facciamo diciamo lasciamo possiamo dobbiamo parliamo aspetto aspetta rispetto effetto petto esperto polso impulso deposito deposto depresso diffuso espulso stupendo stupefacente superficie superficiale superfici tuccio tuo tu troppo grosso rosso croce lucio cristo trucco trucchi locomotiva pochi mesi impossibile possibile fattura fatti fate autobus giusto applauso spettacolo creatura piccolo piccola grande molto poco paura buona casa gatto acqua fuoco vento pioggia mano mani occhi testa grazie sì no va vai andiamo vediamo provare vuole può dopo tempo oggi sera anni volta mondo vita faccia dice lascia cucina parte passo pensiero capisce nessuno brucia bruciare laboratorio ingannare chiavi chiamate pompieri davanti posto gioco mangia idea").split(' ');
-  const WEAK = { accio: 1, crucio: 1, finite: 1, incendio: 1, ciao: 1 };   // parole corte: serve una pausa attorno
   const grammar = () => {
     const out = [];
     for (const d of [G, SOLO]) for (const c in d) for (const p of d[c]) if (out.indexOf(p) < 0) out.push(p);
@@ -33,7 +32,6 @@
   const PAT = [];
   for (const c in G) for (const p of G[c]) PAT.push([p.split(' '), c]);
   PAT.sort((x, y) => y[0].length - x[0].length);
-  const weak = (h) => WEAK[h.c] || (h.c === 'depulso' && h.b - h.a === 2);   // «de polso» somiglia a "il polso"
   const find = (w) => {
     const out = [];
     for (let i = 0; i < w.length;) {
@@ -42,28 +40,33 @@
     }
     return out;
   };
+  // paroline che possono stare attaccate al comando: «Piwo, incendio!» (Piwo lo sente come "piu'", "piccolo"...)
+  const NEAR = new Set(["più", 'piccolo', 'pio', 'dai', 'vai', 'e', 'o', 'a', 'ora', 'adesso', 'allora', 'no', 'per', 'da', 'si', 'sì', '[unk]']);
+  // Regola severa: un incantesimo vale solo se e' detto STACCATO dal resto, con una piccola pausa prima e dopo,
+  // e se il riconoscitore ne e' abbastanza sicuro. Nel mezzo di un discorso non parte niente.
   class Judge {
     constructor() { this.reset(); }
     reset() { this.n = 0; this.key = ''; this.cnt = 0; }
-    // mentre si parla (ogni decimo di secondo): risponde subito se la parola e' chiara e resta stabile
+    // mentre si parla (ogni decimo di secondo): risponde subito solo se finora e' stato detto il comando e basta
     partial(text) {
-      const w = text.split(' ').filter(Boolean), h = find(w), key = h.map((x) => x.c).join();
-      const extra = w.length - h.reduce((s, x) => s + x.b - x.a, 0);
-      if (h.length <= this.n || (weak(h[h.length - 1]) && extra > 1)) { this.key = ''; this.cnt = 0; return []; }
+      const w = text.split(' ').filter(Boolean), h = find(w), key = w.join();
+      const extra = w.filter((x, i) => !NEAR.has(x) && !h.some((q) => i >= q.a && i < q.b)).length;
+      if (h.length <= this.n || extra > 0) { this.key = ''; this.cnt = 0; return []; }
       if (key === this.key) this.cnt++; else { this.key = key; this.cnt = 1; }
-      if (this.cnt < 4) return [];
+      if (this.cnt < 5) return [];
       const o = h.slice(this.n).map((x) => x.c); this.n = h.length; return o;
     }
-    // fine della frase: qui ci sono anche i tempi di ogni parola
+    // fine della frase: qui ci sono anche i tempi e la sicurezza di ogni parola
     final(res) {
       const text = (res.text || '').trim(), w = text.split(' ').filter(Boolean), T = res.result || [], h = find(w), done = this.n;
+      const sure = (a, b) => { let t = 0; for (let i = a; i < b; i++) t += T[i] ? T[i].conf : 1; return t / (b - a); };
       this.reset();
-      if (!h.length && !done) { for (const c in SOLO) if (SOLO[c].indexOf(text) >= 0) return [c]; return []; }
+      if (!h.length && !done) { for (const c in SOLO) if (SOLO[c].indexOf(text) >= 0 && sure(0, w.length) >= 0.66) return [c]; return []; }
       return h.slice(done).filter((x) => {
-        if (!weak(x)) return true;
-        if (w.length - (x.b - x.a) <= 2) return true;
-        const before = x.a === 0 || !T[x.a] || T[x.a].start - T[x.a - 1].end >= 0.18, after = x.b >= w.length || !T[x.b] || T[x.b].start - T[x.b - 1].end >= 0.18;
-        return before && after;
+        const s = sure(x.a, x.b);
+        if (w.every((q, i) => NEAR.has(q) || h.some((y) => i >= y.a && i < y.b))) return s >= 0.45;
+        const before = x.a === 0 || !T[x.a] || T[x.a].start - T[x.a - 1].end >= 0.25, after = x.b >= w.length || !T[x.b] || T[x.b].start - T[x.b - 1].end >= 0.25;
+        return before && after && s >= 0.7;
       }).map((x) => x.c);
     }
   }
